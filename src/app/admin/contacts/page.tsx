@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   Inbox,
   Search,
@@ -13,41 +13,61 @@ import {
   Building2,
   Sparkles,
   CheckCircle2,
+  AlertCircle,
 } from "lucide-react";
 import ContactDrawer from "@/components/contacts/ContactDrawer";
+import ConfirmationModal from "@/components/common/ConfirmationModal";
 import { contactService } from "@/services/contactService";
 import { ContactRequest, ContactStatus } from "@/types/api.types";
 import { useToast } from "@/contexts/ToastContext";
 import AnimatedCounter from "@/components/dashboard/AnimatedCounter";
+import {
+  extractErrorMessage,
+  safeDate,
+  safeString,
+} from "@/utils/apiHelpers";
 
 const STATUS_STORAGE_KEY = "nana_contact_status_map";
 
 export default function ContactRequestsPage() {
   const toast = useToast();
+  const mountedRef = useRef(true);
+
   const [contacts, setContacts] = useState<ContactRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [serviceFilter, setServiceFilter] = useState<string>("ALL");
-  const [statusFilter, setStatusFilter] = useState<"ALL" | ContactStatus>("ALL");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | ContactStatus>(
+    "ALL"
+  );
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Status mapping stored locally to augment inquiries
   const [statusMap, setStatusMap] = useState<Record<string, ContactStatus>>({});
 
   // Slide-over Drawer states
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [selectedContact, setSelectedContact] = useState<ContactRequest | null>(null);
+  const [selectedContact, setSelectedContact] = useState<ContactRequest | null>(
+    null
+  );
 
-  // Load status map from localStorage on mount
+  // Delete confirmation modal
+  const [contactToDelete, setContactToDelete] =
+    useState<ContactRequest | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  // Load status map from localStorage strictly post-mount
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STATUS_STORAGE_KEY);
-      if (saved) {
-        setStatusMap(JSON.parse(saved));
+    void Promise.resolve().then(() => {
+      try {
+        const saved = localStorage.getItem(STATUS_STORAGE_KEY);
+        if (saved && mountedRef.current) {
+          setStatusMap(JSON.parse(saved) as Record<string, ContactStatus>);
+        }
+      } catch {
+        // Ignore storage errors
       }
-    } catch {
-      // ignore JSON parse error
-    }
+    });
   }, []);
 
   const handleStatusChange = (id: string, newStatus: ContactStatus) => {
@@ -56,33 +76,55 @@ export default function ContactRequestsPage() {
       try {
         localStorage.setItem(STATUS_STORAGE_KEY, JSON.stringify(updated));
       } catch {
-        // ignore storage error
+        // Ignore storage error
       }
       return updated;
     });
   };
 
-  const fetchContacts = useCallback(async () => {
-    try {
-      const data = await contactService.getAllContacts();
-      setContacts(data);
-    } catch (err: unknown) {
-      toast.handleApiError(err);
-    } finally {
-      setLoading(false);
-      setIsRefreshing(false);
-    }
-  }, [toast]);
+  const fetchContacts = useCallback(
+    async (showRefreshToast = false) => {
+      setLoadError(null);
+      try {
+        const data = await contactService.getAllContacts();
+        if (!mountedRef.current) return;
+        setContacts(Array.isArray(data) ? data : []);
+        if (showRefreshToast) {
+          toast.success("Contact requests updated");
+        }
+      } catch (err: unknown) {
+        if (!mountedRef.current) return;
+        const msg = extractErrorMessage(
+          err,
+          "Unable to load contact inquiries."
+        );
+        setLoadError(msg);
+        toast.error(msg);
+      } finally {
+        if (mountedRef.current) {
+          setLoading(false);
+          setIsRefreshing(false);
+        }
+      }
+    },
+    [toast]
+  );
 
   useEffect(() => {
-    fetchContacts();
+    mountedRef.current = true;
+    void Promise.resolve().then(() => {
+      if (mountedRef.current) {
+        void fetchContacts(false);
+      }
+    });
+    return () => {
+      mountedRef.current = false;
+    };
   }, [fetchContacts]);
 
   const handleRefresh = () => {
     setIsRefreshing(true);
-    fetchContacts().then(() => {
-      toast.success("Contact requests updated", 200);
-    });
+    void fetchContacts(true);
   };
 
   const handleOpenDrawer = (contact: ContactRequest) => {
@@ -90,42 +132,42 @@ export default function ContactRequestsPage() {
     setIsDrawerOpen(true);
   };
 
-  const handleDeleteDirect = async (contact: ContactRequest, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (
-      confirm(
-        `Are you sure you want to delete the contact request from "${contact.name}"? This action cannot be undone.`
-      )
-    ) {
-      try {
-        await contactService.deleteContact(contact.id);
-        toast.success(`Contact request from "${contact.name}" removed`, 200);
-        fetchContacts();
-      } catch (err: unknown) {
-        toast.handleApiError(err);
-      }
+  const handleDeleteConfirm = async () => {
+    if (!contactToDelete) return;
+    setIsDeleting(true);
+    try {
+      await contactService.deleteContact(contactToDelete.id);
+      toast.success(
+        `Contact request from "${safeString(contactToDelete.name, "Client")}" removed`
+      );
+      setContactToDelete(null);
+      void fetchContacts(false);
+    } catch (err: unknown) {
+      toast.handleApiError(err);
+    } finally {
+      setIsDeleting(false);
     }
   };
 
-  // Derive unique service list for filter dropdown
   const uniqueServices = useMemo(() => {
     const set = new Set<string>();
     contacts.forEach((c) => {
-      if (c.service) set.add(c.service);
+      if (c?.service) set.add(c.service);
     });
     return Array.from(set);
   }, [contacts]);
 
-  // Filter contacts based on search query, service filter, and status filter
   const filteredContacts = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
     return contacts.filter((c) => {
-      const q = searchTerm.toLowerCase();
+      if (!c) return false;
       const matchesSearch =
-        c.name?.toLowerCase().includes(q) ||
-        c.companyName?.toLowerCase().includes(q) ||
-        c.phone?.toLowerCase().includes(q) ||
-        c.service?.toLowerCase().includes(q) ||
-        c.message?.toLowerCase().includes(q);
+        !q ||
+        safeString(c.name).toLowerCase().includes(q) ||
+        safeString(c.companyName).toLowerCase().includes(q) ||
+        safeString(c.phone).toLowerCase().includes(q) ||
+        safeString(c.service).toLowerCase().includes(q) ||
+        safeString(c.message).toLowerCase().includes(q);
 
       const matchesService =
         serviceFilter === "ALL" || c.service === serviceFilter;
@@ -139,7 +181,6 @@ export default function ContactRequestsPage() {
     });
   }, [contacts, searchTerm, serviceFilter, statusFilter, statusMap]);
 
-  // Aggregate metrics
   const totalCount = contacts.length;
   const pendingCount = contacts.filter(
     (c) => (statusMap[c.id] || c.status || "pending") === "pending"
@@ -172,9 +213,10 @@ export default function ContactRequestsPage() {
 
         <div className="flex items-center gap-3">
           <button
+            type="button"
             onClick={handleRefresh}
             disabled={isRefreshing}
-            className="p-3 rounded-xl border border-border-subtle text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-colors flex items-center gap-2 text-xs font-bold cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] p-3 rounded-xl border border-border-subtle text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-colors flex items-center gap-2 text-xs font-bold cursor-pointer disabled:opacity-50"
             title="Refresh Inquiries"
           >
             <RefreshCw
@@ -185,9 +227,24 @@ export default function ContactRequestsPage() {
         </div>
       </div>
 
+      {loadError && (
+        <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 text-xs text-red-600 dark:text-red-400">
+            <AlertCircle className="w-5 h-5 shrink-0" />
+            <span className="font-medium">{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleRefresh}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-brand-primary text-white text-xs font-bold cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Metric Cards Row */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        {/* Total Inquiries */}
         <div className="p-5 rounded-2xl bg-bg-surface border border-border-subtle shadow-sm flex flex-col justify-between">
           <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">
             Total Requests
@@ -199,10 +256,11 @@ export default function ContactRequestsPage() {
               <AnimatedCounter value={totalCount} />
             )}
           </div>
-          <span className="mt-2 text-[11px] text-gray-400">All submitted inquiries</span>
+          <span className="mt-2 text-[11px] text-gray-400">
+            All submitted inquiries
+          </span>
         </div>
 
-        {/* Pending Requests */}
         <div className="p-5 rounded-2xl bg-bg-surface border border-border-subtle shadow-sm flex flex-col justify-between">
           <span className="text-[11px] font-bold text-amber-500 uppercase tracking-wider flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
@@ -215,10 +273,11 @@ export default function ContactRequestsPage() {
               <AnimatedCounter value={pendingCount} />
             )}
           </div>
-          <span className="mt-2 text-[11px] text-gray-400">Awaiting contact</span>
+          <span className="mt-2 text-[11px] text-gray-400">
+            Awaiting contact
+          </span>
         </div>
 
-        {/* Contacted */}
         <div className="p-5 rounded-2xl bg-bg-surface border border-border-subtle shadow-sm flex flex-col justify-between">
           <span className="text-[11px] font-bold text-blue-500 uppercase tracking-wider flex items-center gap-1.5">
             <Sparkles className="w-3 h-3 text-blue-500" />
@@ -231,10 +290,11 @@ export default function ContactRequestsPage() {
               <AnimatedCounter value={contactedCount} />
             )}
           </div>
-          <span className="mt-2 text-[11px] text-gray-400">Outreach in progress</span>
+          <span className="mt-2 text-[11px] text-gray-400">
+            Outreach in progress
+          </span>
         </div>
 
-        {/* Resolved */}
         <div className="p-5 rounded-2xl bg-bg-surface border border-border-subtle shadow-sm flex flex-col justify-between">
           <span className="text-[11px] font-bold text-emerald-500 uppercase tracking-wider flex items-center gap-1.5">
             <CheckCircle2 className="w-3 h-3 text-emerald-500" />
@@ -247,14 +307,15 @@ export default function ContactRequestsPage() {
               <AnimatedCounter value={resolvedCount} />
             )}
           </div>
-          <span className="mt-2 text-[11px] text-gray-400">Completed consultations</span>
+          <span className="mt-2 text-[11px] text-gray-400">
+            Completed consultations
+          </span>
         </div>
       </div>
 
       {/* Search & Filter Toolbar */}
       <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3.5 bg-bg-surface p-4 rounded-2xl border border-border-subtle shadow-sm transition-colors">
-        {/* Search input */}
-        <div className="relative flex-1 min-w-[240px]">
+        <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
             type="text"
@@ -265,14 +326,13 @@ export default function ContactRequestsPage() {
           />
         </div>
 
-        {/* Filters */}
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Status filter */}
           <div className="flex items-center gap-1 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs">
             <Filter className="w-3.5 h-3.5 text-gray-400 ml-1.5" />
             <button
+              type="button"
               onClick={() => setStatusFilter("ALL")}
-              className={`px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
+              className={`min-h-[36px] px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
                 statusFilter === "ALL"
                   ? "bg-bg-surface text-brand-accent shadow-sm"
                   : "text-gray-400 hover:text-text-primary"
@@ -281,8 +341,9 @@ export default function ContactRequestsPage() {
               All
             </button>
             <button
+              type="button"
               onClick={() => setStatusFilter("pending")}
-              className={`px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
+              className={`min-h-[36px] px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
                 statusFilter === "pending"
                   ? "bg-bg-surface text-amber-500 shadow-sm"
                   : "text-gray-400 hover:text-text-primary"
@@ -291,8 +352,9 @@ export default function ContactRequestsPage() {
               Pending
             </button>
             <button
+              type="button"
               onClick={() => setStatusFilter("contacted")}
-              className={`px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
+              className={`min-h-[36px] px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
                 statusFilter === "contacted"
                   ? "bg-bg-surface text-blue-500 shadow-sm"
                   : "text-gray-400 hover:text-text-primary"
@@ -301,8 +363,9 @@ export default function ContactRequestsPage() {
               Contacted
             </button>
             <button
+              type="button"
               onClick={() => setStatusFilter("resolved")}
-              className={`px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
+              className={`min-h-[36px] px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
                 statusFilter === "resolved"
                   ? "bg-bg-surface text-emerald-500 shadow-sm"
                   : "text-gray-400 hover:text-text-primary"
@@ -312,16 +375,21 @@ export default function ContactRequestsPage() {
             </button>
           </div>
 
-          {/* Service filter dropdown */}
           {uniqueServices.length > 0 && (
             <select
               value={serviceFilter}
               onChange={(e) => setServiceFilter(e.target.value)}
-              className="h-9 px-3 rounded-xl border border-border-subtle bg-bg-app text-xs font-semibold text-text-primary focus:border-brand-accent outline-none cursor-pointer"
+              className="min-h-[44px] px-3 rounded-xl border border-border-subtle bg-bg-app text-xs font-semibold text-text-primary focus:border-brand-accent outline-none cursor-pointer"
             >
-              <option value="ALL">All Services</option>
+              <option value="ALL" className="bg-bg-surface text-text-primary">
+                All Services
+              </option>
               {uniqueServices.map((svc) => (
-                <option key={svc} value={svc}>
+                <option
+                  key={svc}
+                  value={svc}
+                  className="bg-bg-surface text-text-primary"
+                >
                   {svc}
                 </option>
               ))}
@@ -330,7 +398,7 @@ export default function ContactRequestsPage() {
         </div>
       </div>
 
-      {/* DESKTOP VIEW: Spacious Data Table (hidden on small screens, shown lg and up) */}
+      {/* DESKTOP VIEW */}
       <div className="hidden lg:block bg-bg-surface rounded-2xl border border-border-subtle shadow-sm overflow-hidden transition-colors">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse min-w-[760px]">
@@ -364,7 +432,9 @@ export default function ContactRequestsPage() {
                         No contact requests found
                       </p>
                       <p className="text-xs text-gray-500">
-                        {searchTerm || serviceFilter !== "ALL" || statusFilter !== "ALL"
+                        {searchTerm ||
+                        serviceFilter !== "ALL" ||
+                        statusFilter !== "ALL"
                           ? "No inquiries matched your current filter criteria."
                           : "New inquiries submitted from the public site will appear here."}
                       </p>
@@ -373,16 +443,17 @@ export default function ContactRequestsPage() {
                 </tr>
               ) : (
                 filteredContacts.map((contact) => {
+                  const name = safeString(contact.name, "Client Inquiry");
                   const currentStatus =
                     statusMap[contact.id] || contact.status || "pending";
-                  const initials = contact.name
-                    ? contact.name
-                        .split(" ")
-                        .map((n) => n[0])
-                        .join("")
-                        .toUpperCase()
-                        .slice(0, 2)
-                    : "CL";
+                  const initials =
+                    name
+                      .split(" ")
+                      .filter(Boolean)
+                      .map((n) => n[0])
+                      .join("")
+                      .toUpperCase()
+                      .slice(0, 2) || "CL";
 
                   return (
                     <tr
@@ -390,7 +461,6 @@ export default function ContactRequestsPage() {
                       onClick={() => handleOpenDrawer(contact)}
                       className="hover:bg-border-subtle/30 transition-colors group cursor-pointer"
                     >
-                      {/* Client Name & Company */}
                       <td className="py-4 px-6">
                         <div className="flex items-center gap-3.5">
                           <div className="w-10 h-10 rounded-full bg-brand-primary text-brand-accent font-bold text-xs flex items-center justify-center ring-2 ring-border-subtle shrink-0">
@@ -398,47 +468,41 @@ export default function ContactRequestsPage() {
                           </div>
                           <div className="min-w-0">
                             <p className="font-bold text-text-primary group-hover:text-brand-accent transition-colors truncate text-sm">
-                              {contact.name}
+                              {name}
                             </p>
                             <p className="text-gray-400 text-[11px] truncate flex items-center gap-1 mt-0.5">
-                              <Building2 className="w-3 h-3 text-brand-accent" />
-                              <span>{contact.companyName || "Individual Client"}</span>
+                              <Building2 className="w-3 h-3 text-brand-accent shrink-0" />
+                              <span className="truncate">
+                                {safeString(
+                                  contact.companyName,
+                                  "Individual Client"
+                                )}
+                              </span>
                             </p>
                           </div>
                         </div>
                       </td>
 
-                      {/* Service Badge */}
                       <td className="py-4 px-6 whitespace-nowrap">
                         <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold bg-brand-primary/10 dark:bg-brand-primary/40 text-brand-primary dark:text-brand-accent border border-brand-accent/20">
-                          {contact.service}
+                          {safeString(contact.service, "Inquiry")}
                         </span>
                       </td>
 
-                      {/* Phone */}
                       <td className="py-4 px-6 whitespace-nowrap font-mono text-[11px] font-semibold text-text-primary">
-                        {contact.phone}
+                        {safeString(contact.phone, "—")}
                       </td>
 
-                      {/* Message Preview */}
                       <td className="py-4 px-6 max-w-xs">
                         <p className="text-xs text-gray-500 dark:text-gray-400 line-clamp-1">
-                          {contact.message}
+                          {safeString(contact.message, "—")}
                         </p>
                       </td>
 
-                      {/* Date */}
                       <td className="py-4 px-6 whitespace-nowrap text-gray-400 text-[11px]">
-                        {contact.createdAt
-                          ? new Date(contact.createdAt).toLocaleDateString(undefined, {
-                              month: "short",
-                              day: "numeric",
-                              year: "numeric",
-                            })
-                          : "—"}
+                        {safeDate(contact.createdAt)}
                       </td>
 
-                      {/* Status */}
                       <td className="py-4 px-6 whitespace-nowrap">
                         {currentStatus === "resolved" ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
@@ -458,34 +522,32 @@ export default function ContactRequestsPage() {
                         )}
                       </td>
 
-                      {/* Actions */}
                       <td className="py-4 px-6 text-right whitespace-nowrap">
                         <div
                           className="inline-flex items-center gap-1"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          {/* Call shortcut */}
                           <a
-                            href={`tel:${contact.phone}`}
-                            className="p-2 rounded-lg text-gray-400 hover:text-brand-accent hover:bg-border-subtle/50 transition-colors"
+                            href={`tel:${safeString(contact.phone)}`}
+                            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-gray-400 hover:text-brand-accent hover:bg-border-subtle/50 transition-colors"
                             title="Call Client"
                           >
                             <Phone className="w-4 h-4" />
                           </a>
 
-                          {/* View details drawer */}
                           <button
+                            type="button"
                             onClick={() => handleOpenDrawer(contact)}
-                            className="p-2 rounded-lg text-gray-400 hover:text-brand-accent hover:bg-border-subtle/50 transition-colors cursor-pointer"
+                            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-gray-400 hover:text-brand-accent hover:bg-border-subtle/50 transition-colors cursor-pointer"
                             title="View Inquiry Details"
                           >
                             <Eye className="w-4 h-4" />
                           </button>
 
-                          {/* Delete */}
                           <button
-                            onClick={(e) => handleDeleteDirect(contact, e)}
-                            className="p-2 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+                            type="button"
+                            onClick={() => setContactToDelete(contact)}
+                            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
                             title="Delete Contact Request"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -501,7 +563,7 @@ export default function ContactRequestsPage() {
         </div>
       </div>
 
-      {/* MOBILE VIEW: Stacked Responsive Cards (shown below lg, hidden on lg and up) */}
+      {/* MOBILE & TABLET VIEW */}
       <div className="block lg:hidden space-y-4">
         {loading ? (
           <div className="p-8 rounded-2xl bg-bg-surface border border-border-subtle text-center text-gray-400 flex items-center justify-center gap-2">
@@ -522,16 +584,17 @@ export default function ContactRequestsPage() {
           </div>
         ) : (
           filteredContacts.map((contact) => {
+            const name = safeString(contact.name, "Client Inquiry");
             const currentStatus =
               statusMap[contact.id] || contact.status || "pending";
-            const initials = contact.name
-              ? contact.name
-                  .split(" ")
-                  .map((n) => n[0])
-                  .join("")
-                  .toUpperCase()
-                  .slice(0, 2)
-              : "CL";
+            const initials =
+              name
+                .split(" ")
+                .filter(Boolean)
+                .map((n) => n[0])
+                .join("")
+                .toUpperCase()
+                .slice(0, 2) || "CL";
 
             return (
               <div
@@ -539,7 +602,6 @@ export default function ContactRequestsPage() {
                 onClick={() => handleOpenDrawer(contact)}
                 className="bg-bg-surface rounded-2xl border border-border-subtle p-5 shadow-sm space-y-4 hover:border-brand-accent/40 transition-all cursor-pointer active:scale-[0.99]"
               >
-                {/* Card Top: Client avatar, name, company & status */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-11 h-11 rounded-full bg-brand-primary text-brand-accent font-bold text-xs flex items-center justify-center ring-2 ring-border-subtle shrink-0">
@@ -547,16 +609,17 @@ export default function ContactRequestsPage() {
                     </div>
                     <div className="min-w-0">
                       <h3 className="font-bold text-sm text-text-primary truncate">
-                        {contact.name}
+                        {name}
                       </h3>
                       <p className="text-xs text-gray-500 dark:text-gray-400 truncate flex items-center gap-1 mt-0.5">
                         <Building2 className="w-3 h-3 text-brand-accent shrink-0" />
-                        <span className="truncate">{contact.companyName}</span>
+                        <span className="truncate">
+                          {safeString(contact.companyName, "Individual Client")}
+                        </span>
                       </p>
                     </div>
                   </div>
 
-                  {/* Status badge */}
                   <div className="shrink-0">
                     {currentStatus === "resolved" ? (
                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
@@ -577,45 +640,37 @@ export default function ContactRequestsPage() {
                   </div>
                 </div>
 
-                {/* Service & Date Row */}
                 <div className="flex items-center justify-between text-xs pt-1 border-t border-border-subtle/60">
                   <span className="px-2.5 py-0.5 rounded-md font-bold text-[11px] bg-brand-primary/10 text-brand-primary dark:text-brand-accent border border-brand-accent/20">
-                    {contact.service}
+                    {safeString(contact.service, "Inquiry")}
                   </span>
                   <span className="text-[11px] text-gray-400 flex items-center gap-1">
                     <Calendar className="w-3 h-3" />
-                    {contact.createdAt
-                      ? new Date(contact.createdAt).toLocaleDateString(undefined, {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                        })
-                      : "Recent"}
+                    {safeDate(contact.createdAt, undefined, "Recent")}
                   </span>
                 </div>
 
-                {/* Message preview */}
                 <p className="text-xs text-gray-600 dark:text-gray-300 line-clamp-2 bg-bg-app p-3 rounded-xl border border-border-subtle/50">
-                  {contact.message}
+                  {safeString(contact.message, "—")}
                 </p>
 
-                {/* Card Actions Footer */}
                 <div
                   className="flex items-center justify-between pt-2 border-t border-border-subtle"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="flex items-center gap-2">
                     <a
-                      href={`tel:${contact.phone}`}
-                      className="px-3 py-1.5 rounded-lg bg-brand-primary text-brand-accent font-bold text-xs flex items-center gap-1.5 shadow-sm"
+                      href={`tel:${safeString(contact.phone)}`}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-brand-primary text-brand-accent font-bold text-xs flex items-center gap-1.5 shadow-sm"
                     >
                       <Phone className="w-3.5 h-3.5" />
                       <span>Call</span>
                     </a>
 
                     <button
+                      type="button"
                       onClick={() => handleOpenDrawer(contact)}
-                      className="px-3 py-1.5 rounded-lg bg-bg-app hover:bg-border-subtle text-text-primary font-semibold text-xs border border-border-subtle flex items-center gap-1 cursor-pointer"
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-bg-app hover:bg-border-subtle text-text-primary font-semibold text-xs border border-border-subtle flex items-center gap-1 cursor-pointer"
                     >
                       <Eye className="w-3.5 h-3.5 text-brand-accent" />
                       <span>Details</span>
@@ -623,8 +678,9 @@ export default function ContactRequestsPage() {
                   </div>
 
                   <button
-                    onClick={(e) => handleDeleteDirect(contact, e)}
-                    className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+                    type="button"
+                    onClick={() => setContactToDelete(contact)}
+                    className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-gray-400 hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
                     title="Delete Request"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -640,12 +696,23 @@ export default function ContactRequestsPage() {
       <ContactDrawer
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
-        onSuccess={() => {
-          fetchContacts();
-        }}
+        onSuccess={() => void fetchContacts(false)}
         contact={selectedContact}
         statusMap={statusMap}
         onStatusChange={handleStatusChange}
+      />
+
+      {/* Delete Confirmation Modal */}
+      <ConfirmationModal
+        isOpen={!!contactToDelete}
+        onClose={() => setContactToDelete(null)}
+        onConfirm={handleDeleteConfirm}
+        title="Delete Contact Request"
+        message={`Are you sure you want to delete the contact inquiry from "${safeString(contactToDelete?.name, "this client")}"? This action cannot be undone.`}
+        warningNote="The inquiry record will be permanently deleted."
+        confirmText="Delete Inquiry"
+        confirmVariant="danger"
+        isLoading={isDeleting}
       />
     </div>
   );

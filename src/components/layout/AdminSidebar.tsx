@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTheme } from "next-themes";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -26,6 +26,7 @@ import {
   CheckSquare,
   ClipboardCheck,
   Wallet,
+  Settings,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -118,26 +119,23 @@ const NAV_SECTIONS: NavSection[] = [
         href: "/admin/analytics",
         icon: TrendingUp,
       },
+      {
+        name: "Settings",
+        href: "/admin/settings",
+        icon: Settings,
+      },
     ],
   },
 ];
 
 export default function AdminSidebar() {
   const pathname = usePathname();
-  const { user, logout } = useAuth();
+  const { user, mounted, logout } = useAuth();
   const { theme, setTheme } = useTheme();
   const [collapsed, setCollapsed] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
+  const [mobileMenuPath, setMobileMenuPath] = useState<string | null>(null);
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  // Close mobile drawer on route change
-  useEffect(() => {
-    setMobileOpen(false);
-  }, [pathname]);
+  const mobileOpen = mobileMenuPath === pathname;
 
   const isRouteActive = (href: string) => {
     if (href === "/admin") {
@@ -151,6 +149,7 @@ export default function AdminSidebar() {
   const userInitials = user?.name
     ? user.name
         .split(" ")
+        .filter(Boolean)
         .map((n) => n[0])
         .join("")
         .toUpperCase()
@@ -164,10 +163,9 @@ export default function AdminSidebar() {
         <div className="h-20 flex items-center justify-between px-5 border-b border-border-subtle">
           <Link
             href="/admin"
-            className="flex items-center gap-3 group overflow-hidden"
-            onClick={() => setMobileOpen(false)}
+            className="flex items-center gap-3 group overflow-hidden min-h-[44px]"
+            onClick={() => setMobileMenuPath(null)}
           >
-            {/* Glowing Logo */}
             <div className="relative w-10 h-10 rounded-full bg-brand-primary border-2 border-brand-accent flex items-center justify-center shadow-md shrink-0 group-hover:scale-105 transition-transform overflow-hidden p-2">
               <Image
                 src="/images/logo.png"
@@ -195,8 +193,9 @@ export default function AdminSidebar() {
           {/* Desktop Collapse Toggle */}
           {!isMobileView && (
             <button
+              type="button"
               onClick={() => setCollapsed(!collapsed)}
-              className="hidden lg:flex items-center justify-center w-7 h-7 rounded-lg text-gray-400 hover:text-text-primary hover:bg-border-subtle/50 transition-colors cursor-pointer"
+              className="hidden lg:flex items-center justify-center w-8 h-8 rounded-lg text-gray-400 hover:text-text-primary hover:bg-border-subtle/50 transition-colors cursor-pointer"
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
               title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             >
@@ -207,8 +206,9 @@ export default function AdminSidebar() {
           {/* Mobile Close Button */}
           {isMobileView && (
             <button
-              onClick={() => setMobileOpen(false)}
-              className="p-1.5 rounded-lg text-gray-400 hover:text-text-primary hover:bg-border-subtle/50 transition-colors cursor-pointer"
+              type="button"
+              onClick={() => setMobileMenuPath(null)}
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-gray-400 hover:text-text-primary hover:bg-border-subtle/50 transition-colors cursor-pointer"
               aria-label="Close menu"
             >
               <X size={20} />
@@ -217,7 +217,7 @@ export default function AdminSidebar() {
         </div>
 
         {/* MIDDLE: Decluttered Routing Links Grouped by Section */}
-        <nav className="px-3 py-4 space-y-4 overflow-y-auto max-h-[calc(100vh-170px)]">
+        <nav className="px-3 py-4 space-y-4 overflow-y-auto max-h-[calc(100vh-190px)]">
           {NAV_SECTIONS.map((section, sIdx) => (
             <div key={sIdx} className="space-y-1">
               {section.label && (!collapsed || isMobileView) && (
@@ -237,9 +237,9 @@ export default function AdminSidebar() {
                   <Link
                     key={item.href}
                     href={item.href}
-                    onClick={() => setMobileOpen(false)}
+                    onClick={() => setMobileMenuPath(null)}
                     title={collapsed && !isMobileView ? item.name : undefined}
-                    className={`group flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 ${
+                    className={`group flex items-center gap-3.5 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 ${
                       active
                         ? "bg-brand-primary text-white border-l-4 border-brand-accent shadow-md shadow-[#0B3B24]/30"
                         : "text-gray-500 dark:text-gray-300 hover:text-text-primary hover:bg-border-subtle/40 border-l-4 border-transparent hover:-translate-y-0.5"
@@ -296,8 +296,9 @@ export default function AdminSidebar() {
           )}
 
           <button
+            type="button"
             onClick={() => setTheme(isDark ? "light" : "dark")}
-            className="flex items-center gap-2 p-1.5 rounded-lg text-gray-500 dark:text-gray-300 hover:text-brand-accent hover:bg-border-subtle/50 transition-colors cursor-pointer"
+            className="flex items-center gap-2 px-2.5 min-h-[40px] rounded-lg text-gray-500 dark:text-gray-300 hover:text-brand-accent hover:bg-border-subtle/50 transition-colors cursor-pointer"
             aria-label="Toggle light/dark theme"
             title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
           >
@@ -325,11 +326,12 @@ export default function AdminSidebar() {
 
         {/* Prominent Logout Button */}
         <button
+          type="button"
           onClick={logout}
           title={collapsed && !isMobileView ? "Logout" : undefined}
-          className={`w-full flex items-center ${
+          className={`w-full min-h-[44px] flex items-center ${
             collapsed && !isMobileView ? "justify-center" : "justify-start gap-3"
-          } px-3.5 py-3 rounded-xl text-xs sm:text-sm font-bold text-gray-500 dark:text-gray-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-500/10 border border-transparent hover:border-red-500/20 transition-all duration-200 cursor-pointer group`}
+          } px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-gray-500 dark:text-gray-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-500/10 border border-transparent hover:border-red-500/20 transition-all duration-200 cursor-pointer group`}
         >
           <LogOut className="w-5 h-5 shrink-0 text-gray-400 group-hover:text-red-500 transition-colors" />
           {(!collapsed || isMobileView) && <span>Logout</span>}
@@ -340,18 +342,19 @@ export default function AdminSidebar() {
 
   return (
     <>
-      {/* Mobile Top Navigation Header */}
+      {/* Mobile & Tablet Top Navigation Header */}
       <div className="lg:hidden sticky top-0 left-0 right-0 h-16 bg-bg-surface text-text-primary z-30 px-4 flex items-center justify-between border-b border-border-subtle shadow-sm">
         <div className="flex items-center gap-2.5">
           <button
-            onClick={() => setMobileOpen(true)}
-            className="p-2 -ml-1 rounded-xl text-text-primary hover:bg-border-subtle/50 transition-colors cursor-pointer"
+            type="button"
+            onClick={() => setMobileMenuPath(pathname)}
+            className="min-w-[44px] min-h-[44px] -ml-1 flex items-center justify-center rounded-xl text-text-primary hover:bg-border-subtle/50 transition-colors cursor-pointer"
             aria-label="Open navigation menu"
           >
             <Menu size={22} className="text-text-primary" />
           </button>
 
-          <Link href="/admin" className="flex items-center gap-2.5">
+          <Link href="/admin" className="flex items-center gap-2.5 min-h-[44px]">
             <div className="w-8 h-8 rounded-full bg-brand-primary border border-brand-accent flex items-center justify-center p-1.5 shadow-sm">
               <Image
                 src="/images/logo.png"
@@ -367,9 +370,20 @@ export default function AdminSidebar() {
           </Link>
         </div>
 
-        {/* User initials bubble on mobile top bar */}
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-full bg-brand-primary text-brand-accent font-bold text-xs flex items-center justify-center ring-1 ring-border-subtle">
+          <button
+            type="button"
+            onClick={() => setTheme(isDark ? "light" : "dark")}
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-gray-500 dark:text-gray-300 hover:bg-border-subtle/50 transition-colors cursor-pointer"
+            aria-label="Toggle theme"
+          >
+            {isDark ? (
+              <Moon className="w-4 h-4 text-brand-accent" />
+            ) : (
+              <Sun className="w-4 h-4 text-amber-500" />
+            )}
+          </button>
+          <div className="w-9 h-9 rounded-full bg-brand-primary text-brand-accent font-bold text-xs flex items-center justify-center ring-1 ring-border-subtle">
             {userInitials}
           </div>
         </div>
@@ -384,21 +398,19 @@ export default function AdminSidebar() {
         {sidebarContent(false)}
       </aside>
 
-      {/* Mobile Animated Slide-Out Drawer */}
+      {/* Mobile & Tablet Animated Slide-Out Drawer */}
       <AnimatePresence>
         {mobileOpen && (
           <div className="lg:hidden fixed inset-0 z-50 flex">
-            {/* Backdrop */}
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
               className="fixed inset-0 bg-black/60 backdrop-blur-sm cursor-pointer"
-              onClick={() => setMobileOpen(false)}
+              onClick={() => setMobileMenuPath(null)}
             />
 
-            {/* Sliding Panel */}
             <motion.aside
               initial={{ x: "-100%" }}
               animate={{ x: 0 }}

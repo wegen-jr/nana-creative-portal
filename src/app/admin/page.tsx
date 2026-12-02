@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
@@ -11,14 +11,12 @@ import {
   Building2,
   Inbox,
   ArrowRight,
-  DollarSign,
   Wallet,
   RotateCcw,
   CheckCircle2,
   ChevronRight,
-  TrendingUp,
   User,
-  Calendar,
+  AlertCircle,
 } from "lucide-react";
 import AnimatedCounter from "@/components/dashboard/AnimatedCounter";
 import {
@@ -36,100 +34,150 @@ import userService from "@/services/userService";
 import { useToast } from "@/contexts/ToastContext";
 import TaskDrawer from "@/components/tasks/TaskDrawer";
 import TaskSubmissionDrawer from "@/components/tasks/TaskSubmissionDrawer";
+import {
+  extractErrorMessage,
+  safeDate,
+  safeNumber,
+  safeString,
+  settledValue,
+} from "@/utils/apiHelpers";
 
 export default function AdminOverviewPage() {
   const toast = useToast();
+  const mountedRef = useRef(true);
 
   const [tasks, setTasks] = useState<Task[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [contacts, setContacts] = useState<ContactRequest[]>([]);
-  const [payroll, setPayroll] = useState<CurrentPayrollCycleResponse | null>(null);
+  const [payroll, setPayroll] = useState<CurrentPayrollCycleResponse | null>(
+    null
+  );
   const [usersMap, setUsersMap] = useState<Record<string, UserResponseDto>>({});
   const [companiesMap, setCompaniesMap] = useState<Record<string, Company>>({});
 
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Quick Action Drawer
+  // Quick Action Drawers
   const [isCreateTaskOpen, setIsCreateTaskOpen] = useState(false);
-  const [selectedTaskForReview, setSelectedTaskForReview] = useState<Task | null>(null);
+  const [selectedTaskForReview, setSelectedTaskForReview] =
+    useState<Task | null>(null);
 
-  const loadExecutiveData = useCallback(async () => {
-    try {
-      const [
-        fetchedTasks,
-        fetchedCompanies,
-        fetchedContacts,
-        fetchedPayroll,
-        fetchedUsers,
-      ] = await Promise.all([
-        taskService.getAllTasks().catch(() => []),
-        companyService.getAllCompanies().catch(() => []),
-        contactService.getAllContacts().catch(() => []),
-        payrollService.getCurrentCycle(130).catch(() => ({
-          message: "Current open payroll cycle",
-          etbRate: 130,
-          totalUsd: 0,
-          totalEtb: 0,
-        })),
-        userService.getAllUsers().catch(() => []),
+  const loadExecutiveData = useCallback(
+    async (showRefreshToast = false) => {
+      setLoadError(null);
+      const results = await Promise.allSettled([
+        taskService.getAllTasks(),
+        companyService.getAllCompanies(),
+        contactService.getAllContacts(),
+        payrollService.getCurrentCycle(130),
+        userService.getAllUsers(),
       ]);
 
-      setTasks(fetchedTasks);
-      setCompanies(fetchedCompanies);
-      setContacts(fetchedContacts);
+      if (!mountedRef.current) return;
+
+      const allFailed = results.every((r) => r.status === "rejected");
+      if (allFailed) {
+        const firstErr =
+          results[0].status === "rejected" ? results[0].reason : null;
+        const msg = extractErrorMessage(
+          firstErr,
+          "Unable to reach portal services right now."
+        );
+        setLoadError(msg);
+        toast.error(msg);
+      } else if (showRefreshToast) {
+        toast.success("Executive dashboard updated");
+      }
+
+      const fetchedTasks = settledValue(results[0], []);
+      const fetchedCompanies = settledValue(results[1], []);
+      const fetchedContacts = settledValue(results[2], []);
+      const fetchedPayroll =
+        results[3].status === "fulfilled" ? results[3].value : null;
+      const fetchedUsers = settledValue(results[4], []);
+
+      setTasks(Array.isArray(fetchedTasks) ? fetchedTasks : []);
+      setCompanies(Array.isArray(fetchedCompanies) ? fetchedCompanies : []);
+      setContacts(Array.isArray(fetchedContacts) ? fetchedContacts : []);
       setPayroll(fetchedPayroll);
 
       const uMap: Record<string, UserResponseDto> = {};
-      fetchedUsers.forEach((u) => (uMap[u.id] = u));
+      if (Array.isArray(fetchedUsers)) {
+        fetchedUsers.forEach((u) => {
+          if (u?.id) uMap[u.id] = u;
+        });
+      }
       setUsersMap(uMap);
 
       const cMap: Record<string, Company> = {};
-      fetchedCompanies.forEach((c) => (cMap[c.id] = c));
+      if (Array.isArray(fetchedCompanies)) {
+        fetchedCompanies.forEach((c) => {
+          if (c?.id) cMap[c.id] = c;
+        });
+      }
       setCompaniesMap(cMap);
-    } catch (err: unknown) {
-      toast.handleApiError(err);
-    } finally {
+
       setLoading(false);
       setIsRefreshing(false);
-    }
-  }, [toast]);
+    },
+    [toast]
+  );
 
   useEffect(() => {
-    loadExecutiveData();
+    mountedRef.current = true;
+    void Promise.resolve().then(() => {
+      if (mountedRef.current) {
+        void loadExecutiveData(false);
+      }
+    });
+    return () => {
+      mountedRef.current = false;
+    };
   }, [loadExecutiveData]);
 
   const handleRefresh = () => {
     setIsRefreshing(true);
-    loadExecutiveData().then(() => {
-      toast.success("Executive dashboard updated", 200);
-    });
+    void loadExecutiveData(true);
   };
 
-  // Resolved relation helper
   const resolveNames = (t: Task) => {
-    const comp = t.company || companiesMap[t.companyId];
-    const user = t.assignedTo || usersMap[t.assignedToId];
+    const comp = t.company || (t.companyId ? companiesMap[t.companyId] : undefined);
+    const user =
+      t.assignedTo || (t.assignedToId ? usersMap[t.assignedToId] : undefined);
 
     return {
-      companyName: comp?.companyName || "Client Account",
-      assigneeName: user?.name || "Assigned Creator",
-      rateUsd: t.rateLockedUsd ?? t.defaultRateUsd ?? 0,
+      companyName: safeString(comp?.companyName, "Client Account"),
+      assigneeName: safeString(user?.name, "Unassigned"),
+      rateUsd: safeNumber(
+        t.rateLockedUsd ?? t.defaultRateUsd ?? t.tier?.defaultRateUsd,
+        0
+      ),
     };
   };
 
   // Metrics
-  const activeTasksCount = tasks.filter((t) => t.status !== "APPROVED").length;
-  const readyForReviewCount = tasks.filter((t) => t.status === "SUBMITTED").length;
+  const activeTasksCount = tasks.filter((t) => t?.status !== "APPROVED").length;
+  const readyForReviewCount = tasks.filter(
+    (t) => t?.status === "SUBMITTED"
+  ).length;
   const companiesCount = companies.length;
   const pendingInquiriesCount = contacts.length;
 
-  const payrollUsd =
-    payroll?.totalUsd && payroll.totalUsd > 0
-      ? payroll.totalUsd
-      : tasks
-          .filter((t) => t.status === "APPROVED")
-          .reduce((sum, t) => sum + (t.rateLockedUsd ?? t.defaultRateUsd ?? 0), 0);
+  const payrollUsd = payroll
+    ? safeNumber(payroll.totalUsd, 0)
+    : tasks
+        .filter((t) => t?.status === "APPROVED")
+        .reduce(
+          (sum, t) =>
+            sum + safeNumber(t.rateLockedUsd ?? t.defaultRateUsd, 0),
+          0
+        );
+
+  const payrollEtb = payroll
+    ? safeNumber(payroll.totalEtb, payrollUsd * safeNumber(payroll.etbRate, 130))
+    : payrollUsd * 130;
 
   const containerVariants = {
     hidden: { opacity: 0 },
@@ -141,12 +189,16 @@ export default function AdminOverviewPage() {
 
   const itemVariants = {
     hidden: { opacity: 0, y: 12 },
-    show: { opacity: 1, y: 0, transition: { duration: 0.35, ease: "easeOut" as const } },
+    show: {
+      opacity: 1,
+      y: 0,
+      transition: { duration: 0.35, ease: "easeOut" as const },
+    },
   };
 
   return (
     <div className="max-w-7xl mx-auto space-y-8 sm:space-y-10">
-      {/* Top Header: Clean, Minimal Executive Command Bar */}
+      {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 mb-1.5">
@@ -165,6 +217,7 @@ export default function AdminOverviewPage() {
 
         <div className="flex items-center gap-3">
           <button
+            type="button"
             onClick={handleRefresh}
             disabled={isRefreshing}
             className="p-3 rounded-2xl border border-border-subtle bg-bg-surface text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-all flex items-center gap-2 text-xs font-bold cursor-pointer disabled:opacity-50 min-h-[44px] shadow-sm"
@@ -177,6 +230,7 @@ export default function AdminOverviewPage() {
           </button>
 
           <button
+            type="button"
             onClick={() => setIsCreateTaskOpen(true)}
             className="px-5 py-3 rounded-2xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary font-bold text-xs tracking-wide shadow-md hover:shadow-lg transition-all duration-300 flex items-center gap-2 cursor-pointer hover:-translate-y-0.5 min-h-[44px]"
           >
@@ -186,7 +240,24 @@ export default function AdminOverviewPage() {
         </div>
       </div>
 
-      {/* Tier 1 — Airy Executive KPI Strip (4 Spacious Cards) */}
+      {/* Non-blocking Error Banner */}
+      {loadError && (
+        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 text-xs text-amber-700 dark:text-amber-300">
+            <AlertCircle className="w-5 h-5 shrink-0" />
+            <span className="font-medium">{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleRefresh}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-brand-primary text-white text-xs font-bold cursor-pointer shrink-0"
+          >
+            Retry Connection
+          </button>
+        </div>
+      )}
+
+      {/* Tier 1 — KPI Strip */}
       <motion.div
         variants={containerVariants}
         initial="hidden"
@@ -221,7 +292,7 @@ export default function AdminOverviewPage() {
             <span className="text-gray-400 text-xs">Scheduled in pipeline</span>
             <Link
               href="/admin/tasks"
-              className="text-[11px] font-bold text-brand-primary dark:text-brand-accent hover:underline flex items-center gap-1"
+              className="text-[11px] font-bold text-brand-primary dark:text-brand-accent hover:underline flex items-center gap-1 min-h-[32px]"
             >
               <span>Manage</span>
               <ArrowRight className="w-3 h-3" />
@@ -257,7 +328,7 @@ export default function AdminOverviewPage() {
             <span className="text-gray-400 text-xs">Pending approval</span>
             <Link
               href="/admin/task-submissions"
-              className="text-[11px] font-bold text-blue-500 hover:underline flex items-center gap-1"
+              className="text-[11px] font-bold text-blue-500 hover:underline flex items-center gap-1 min-h-[32px]"
             >
               <span>Audit Submissions</span>
               <ArrowRight className="w-3 h-3" />
@@ -265,7 +336,7 @@ export default function AdminOverviewPage() {
           </div>
         </motion.div>
 
-        {/* Card 3: Partner Companies */}
+        {/* Card 3: Client Companies */}
         <motion.div
           variants={itemVariants}
           className="group relative bg-bg-surface rounded-2xl border border-border-subtle p-6 sm:p-7 shadow-[0_4px_20px_-4px_rgba(27,38,59,0.05)] hover:shadow-md transition-all duration-300 hover:-translate-y-1 flex flex-col justify-between"
@@ -293,7 +364,7 @@ export default function AdminOverviewPage() {
             <span className="text-gray-400 text-xs">Registered directory</span>
             <Link
               href="/admin/companies"
-              className="text-[11px] font-bold text-brand-primary dark:text-brand-accent hover:underline flex items-center gap-1"
+              className="text-[11px] font-bold text-brand-primary dark:text-brand-accent hover:underline flex items-center gap-1 min-h-[32px]"
             >
               <span>Directory</span>
               <ArrowRight className="w-3 h-3" />
@@ -329,7 +400,7 @@ export default function AdminOverviewPage() {
             <span className="text-gray-400 text-xs">From public portal</span>
             <Link
               href="/admin/contacts"
-              className="text-[11px] font-bold text-brand-primary dark:text-brand-accent hover:underline flex items-center gap-1"
+              className="text-[11px] font-bold text-brand-primary dark:text-brand-accent hover:underline flex items-center gap-1 min-h-[32px]"
             >
               <span>View Inbox</span>
               <ArrowRight className="w-3 h-3" />
@@ -338,11 +409,11 @@ export default function AdminOverviewPage() {
         </motion.div>
       </motion.div>
 
-      {/* Tier 2 — Balanced 12-Column Operational Workspace */}
+      {/* Tier 2 — Operational Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
-        {/* Primary Panel (col-span-7 / col-span-8): Recent Tasks & Submissions Feed */}
+        {/* Primary Panel */}
         <div className="lg:col-span-7 xl:col-span-8 bg-bg-surface rounded-2xl border border-border-subtle p-6 sm:p-8 shadow-[0_4px_20px_-4px_rgba(27,38,59,0.05)] space-y-6">
-          <div className="flex items-center justify-between pb-4 border-b border-border-subtle">
+          <div className="flex items-center justify-between pb-4 border-b border-border-subtle gap-3">
             <div>
               <h2 className="text-lg font-bold text-text-primary tracking-tight">
                 Live Production Pipeline
@@ -354,14 +425,13 @@ export default function AdminOverviewPage() {
 
             <Link
               href="/admin/tasks"
-              className="text-xs font-bold text-brand-primary dark:text-brand-accent hover:underline transition-colors flex items-center gap-1 group"
+              className="text-xs font-bold text-brand-primary dark:text-brand-accent hover:underline transition-colors flex items-center gap-1 group shrink-0 min-h-[36px]"
             >
               <span>View All Tasks</span>
               <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-1" />
             </Link>
           </div>
 
-          {/* Tasks Feed Rows */}
           <div className="divide-y divide-border-subtle">
             {loading ? (
               <div className="py-16 text-center text-gray-400 flex items-center justify-center gap-2 text-xs">
@@ -378,8 +448,9 @@ export default function AdminOverviewPage() {
                   Assign tasks to team members to start tracking deliverables on the calendar.
                 </p>
                 <button
+                  type="button"
                   onClick={() => setIsCreateTaskOpen(true)}
-                  className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-primary text-white text-xs font-bold"
+                  className="mt-2 min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-primary text-white text-xs font-bold cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Schedule Task</span>
@@ -388,6 +459,7 @@ export default function AdminOverviewPage() {
             ) : (
               tasks.slice(0, 6).map((task) => {
                 const resolved = resolveNames(task);
+                const status = task.status || "PENDING";
 
                 return (
                   <div
@@ -401,18 +473,20 @@ export default function AdminOverviewPage() {
                       </div>
 
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 mb-0.5">
+                        <div className="flex items-center gap-2 mb-0.5 flex-wrap">
                           <span className="text-[11px] font-bold text-brand-accent truncate">
                             {resolved.companyName}
                           </span>
-                          <span className="text-gray-300 dark:text-gray-600">•</span>
+                          <span className="text-gray-300 dark:text-gray-600">
+                            •
+                          </span>
                           <span className="text-[11px] text-gray-400 font-mono">
-                            Due {task.postingDate}
+                            Due {task.postingDate || "—"}
                           </span>
                         </div>
 
                         <h3 className="text-sm font-bold text-text-primary group-hover:text-brand-accent transition-colors truncate">
-                          {task.title}
+                          {task.title || "Untitled Task"}
                         </h3>
 
                         <p className="text-xs text-gray-400 flex items-center gap-1 mt-0.5">
@@ -425,29 +499,29 @@ export default function AdminOverviewPage() {
                     <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
                       <div className="text-right">
                         <span className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-lg inline-block">
-                          ${Number(resolved.rateUsd).toFixed(2)}
+                          ${resolved.rateUsd.toFixed(2)}
                         </span>
                       </div>
 
-                      {task.status === "APPROVED" && (
+                      {status === "APPROVED" && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#0B3B24] text-[#8CC63F]">
                           <CheckCircle2 className="w-3 h-3" />
                           APPROVED
                         </span>
                       )}
-                      {task.status === "SUBMITTED" && (
+                      {status === "SUBMITTED" && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-blue-500/10 text-blue-500 border border-blue-500/20">
                           <Clock className="w-3 h-3" />
                           SUBMITTED
                         </span>
                       )}
-                      {task.status === "REVISION" && (
+                      {status === "REVISION" && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-500 border border-amber-500/20">
                           <RotateCcw className="w-3 h-3" />
                           REVISION
                         </span>
                       )}
-                      {task.status === "PENDING" && (
+                      {status === "PENDING" && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-bg-app border border-border-subtle text-gray-500">
                           PENDING
                         </span>
@@ -462,7 +536,7 @@ export default function AdminOverviewPage() {
           </div>
         </div>
 
-        {/* Secondary Panel (col-span-5 / col-span-4): Payroll Summary & Recent Client Inquiries */}
+        {/* Secondary Panel */}
         <div className="lg:col-span-5 xl:col-span-4 space-y-6">
           {/* Payroll Open Cycle Card */}
           <div className="bg-bg-surface rounded-2xl border border-border-subtle p-6 sm:p-7 shadow-[0_4px_20px_-4px_rgba(27,38,59,0.05)] space-y-4">
@@ -483,7 +557,7 @@ export default function AdminOverviewPage() {
 
               <Link
                 href="/admin/payroll"
-                className="text-xs font-bold text-brand-primary dark:text-brand-accent hover:underline flex items-center gap-1"
+                className="text-xs font-bold text-brand-primary dark:text-brand-accent hover:underline flex items-center gap-1 min-h-[36px]"
               >
                 <span>Details</span>
                 <ArrowRight className="w-3 h-3" />
@@ -491,7 +565,7 @@ export default function AdminOverviewPage() {
             </div>
 
             <div className="space-y-3">
-              <div className="p-4 rounded-xl bg-bg-app border border-border-subtle flex items-center justify-between">
+              <div className="p-4 rounded-xl bg-bg-app border border-border-subtle flex items-center justify-between gap-2">
                 <div>
                   <span className="text-[10px] text-gray-400 uppercase tracking-wider block font-bold">
                     Active Approved Total
@@ -506,7 +580,10 @@ export default function AdminOverviewPage() {
                     Exchange (ETB)
                   </span>
                   <span className="text-sm font-bold font-mono text-text-primary mt-0.5 block">
-                    {(payrollUsd * 130).toLocaleString()} ETB
+                    {payrollEtb.toLocaleString(undefined, {
+                      maximumFractionDigits: 2,
+                    })}{" "}
+                    ETB
                   </span>
                 </div>
               </div>
@@ -538,7 +615,7 @@ export default function AdminOverviewPage() {
 
               <Link
                 href="/admin/contacts"
-                className="text-xs font-bold text-brand-primary dark:text-brand-accent hover:underline flex items-center gap-1"
+                className="text-xs font-bold text-brand-primary dark:text-brand-accent hover:underline flex items-center gap-1 min-h-[36px]"
               >
                 <span>View All</span>
                 <ArrowRight className="w-3 h-3" />
@@ -557,17 +634,18 @@ export default function AdminOverviewPage() {
               ) : (
                 contacts.slice(0, 4).map((c) => (
                   <div key={c.id} className="py-3 space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-text-primary">
-                        {c.name}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-text-primary truncate">
+                        {safeString(c.name, "Client Inquiry")}
                       </span>
-                      <span className="text-[10px] font-mono text-gray-400">
-                        {new Date(c.createdAt).toLocaleDateString()}
+                      <span className="text-[10px] font-mono text-gray-400 shrink-0">
+                        {safeDate(c.createdAt)}
                       </span>
                     </div>
 
                     <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
-                      {c.companyName} • {c.service}
+                      {safeString(c.companyName, "Individual")} •{" "}
+                      {safeString(c.service, "Inquiry")}
                     </p>
                   </div>
                 ))
@@ -581,7 +659,7 @@ export default function AdminOverviewPage() {
       <TaskDrawer
         isOpen={isCreateTaskOpen}
         onClose={() => setIsCreateTaskOpen(false)}
-        onSuccess={() => loadExecutiveData()}
+        onSuccess={() => void loadExecutiveData(false)}
       />
 
       {/* Task Submissions Review Drawer */}
@@ -589,7 +667,7 @@ export default function AdminOverviewPage() {
         isOpen={!!selectedTaskForReview}
         onClose={() => setSelectedTaskForReview(null)}
         task={selectedTaskForReview}
-        onSuccess={() => loadExecutiveData()}
+        onSuccess={() => void loadExecutiveData(false)}
         resolvedNames={
           selectedTaskForReview ? resolveNames(selectedTaskForReview) : undefined
         }

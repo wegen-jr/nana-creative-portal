@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { extractErrorMessage } from "@/utils/apiHelpers";
 
 interface UseFetchDataOptions<T> {
   initialData?: T;
@@ -15,28 +16,45 @@ export function useFetchData<T>(
   const [data, setData] = useState<T | undefined>(initialData);
   const [loading, setLoading] = useState<boolean>(autoFetch);
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
 
   const execute = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const result = await fetchFn();
-      setData(result);
+      if (mountedRef.current) {
+        setData(result);
+      }
       return result;
     } catch (err: unknown) {
-      const errorMessage =
-        (err as Error).message || "An unexpected error occurred while fetching data.";
-      setError(errorMessage);
+      const errorMessage = extractErrorMessage(
+        err,
+        "An unexpected error occurred while loading data."
+      );
+      if (mountedRef.current) {
+        setError(errorMessage);
+      }
       return undefined;
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [fetchFn]);
 
   useEffect(() => {
+    mountedRef.current = true;
     if (autoFetch) {
-      execute();
+      void Promise.resolve().then(() => {
+        if (mountedRef.current) {
+          void execute();
+        }
+      });
     }
+    return () => {
+      mountedRef.current = false;
+    };
   }, [execute, autoFetch]);
 
   return {

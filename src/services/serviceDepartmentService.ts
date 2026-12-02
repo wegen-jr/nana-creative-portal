@@ -2,49 +2,59 @@ import apiClient from "./apiClient";
 import {
   CreateServiceDto,
   ServiceDepartment,
+  ServiceTier,
   UpdateServiceDto,
 } from "@/types/api.types";
+import { safeNumber, unwrapItem, unwrapList } from "@/utils/apiHelpers";
+
+function normalizeTier(tier: ServiceTier): ServiceTier {
+  return {
+    ...tier,
+    defaultRateUsd: safeNumber(tier.defaultRateUsd),
+    isActive: tier.isActive ?? true,
+  };
+}
+
+function normalizeService(service: ServiceDepartment): ServiceDepartment {
+  const tiers = Array.isArray(service.tiers)
+    ? service.tiers.map(normalizeTier)
+    : undefined;
+  const pricingTiers = Array.isArray(service.pricingTiers)
+    ? service.pricingTiers.map(normalizeTier)
+    : undefined;
+
+  return {
+    ...service,
+    isActive: service.isActive ?? true,
+    tiers: tiers || pricingTiers || [],
+    pricingTiers: pricingTiers || tiers || [],
+  };
+}
 
 /**
- * Service Department Service strictly consuming Swagger /services endpoints:
- * - GET /services (List all services with nested pricing tiers)
- * - GET /services/{id} (Get single service with pricing tiers)
- * - POST /services (Create a new company service department)
- * - PATCH /services/{id} (Update service details or active status)
+ * Service Department Service consuming /services endpoints.
  */
 export const serviceDepartmentService = {
-  /**
-   * Fetch all services with nested pricing tiers
-   */
   async getAllServices(includeInactive = true): Promise<ServiceDepartment[]> {
-    const response = await apiClient.get<ServiceDepartment[]>("/services", {
+    const response = await apiClient.get<unknown>("/services", {
       params: { includeInactive },
     });
-    return Array.isArray(response.data) ? response.data : [];
+    return unwrapList<ServiceDepartment>(response.data).map(normalizeService);
   },
 
-  /**
-   * Fetch a single service department by ID with nested tiers
-   */
   async getServiceById(id: string): Promise<ServiceDepartment> {
-    const response = await apiClient.get<ServiceDepartment>(`/services/${id}`);
-    return response.data;
+    const response = await apiClient.get<unknown>(`/services/${id}`);
+    return normalizeService(unwrapItem<ServiceDepartment>(response.data));
   },
 
-  /**
-   * Create a new service department (Admin only)
-   */
   async createService(dto: CreateServiceDto): Promise<ServiceDepartment> {
-    const response = await apiClient.post<ServiceDepartment>("/services", {
+    const response = await apiClient.post<unknown>("/services", {
       code: dto.code.trim().toUpperCase(),
       name: dto.name.trim(),
     });
-    return response.data;
+    return normalizeService(unwrapItem<ServiceDepartment>(response.data));
   },
 
-  /**
-   * Update a service department (Admin only)
-   */
   async updateService(
     id: string,
     dto: UpdateServiceDto
@@ -54,23 +64,14 @@ export const serviceDepartmentService = {
     if (dto.name !== undefined) payload.name = dto.name.trim();
     if (dto.isActive !== undefined) payload.isActive = dto.isActive;
 
-    const response = await apiClient.patch<ServiceDepartment>(
-      `/services/${id}`,
-      payload
-    );
-    return response.data;
+    const response = await apiClient.patch<unknown>(`/services/${id}`, payload);
+    return normalizeService(unwrapItem<ServiceDepartment>(response.data));
   },
 
-  /**
-   * Soft-deactivate a service department
-   */
   async deactivateService(id: string): Promise<ServiceDepartment> {
     return this.updateService(id, { isActive: false });
   },
 
-  /**
-   * Activate a service department
-   */
   async activateService(id: string): Promise<ServiceDepartment> {
     return this.updateService(id, { isActive: true });
   },

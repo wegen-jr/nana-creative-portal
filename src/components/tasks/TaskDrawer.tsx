@@ -13,8 +13,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   FileText,
-  AlertCircle,
-  Plus,
 } from "lucide-react";
 import SlidingDrawer from "@/components/common/SlidingDrawer";
 import {
@@ -22,6 +20,8 @@ import {
   CreateTaskDto,
   ServiceDepartment,
   ServiceTier,
+  Task,
+  UpdateTaskDto,
   UserResponseDto,
 } from "@/types/api.types";
 import companyService from "@/services/companyService";
@@ -29,19 +29,28 @@ import serviceDepartmentService from "@/services/serviceDepartmentService";
 import userService from "@/services/userService";
 import taskService from "@/services/taskService";
 import { useToast } from "@/contexts/ToastContext";
+import { safeNumber, settledValue } from "@/utils/apiHelpers";
 
 interface TaskDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  taskToEdit?: Task | null;
   onRequestCreateCompany?: () => void;
   onRequestCreateService?: () => void;
+}
+
+function getDefaultTomorrowDate(): string {
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return tomorrow.toISOString().split("T")[0];
 }
 
 export default function TaskDrawer({
   isOpen,
   onClose,
   onSuccess,
+  taskToEdit = null,
   onRequestCreateCompany,
   onRequestCreateService,
 }: TaskDrawerProps) {
@@ -70,62 +79,110 @@ export default function TaskDrawer({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    if (isOpen) {
-      setTitle("");
-      setCompanyId("");
-      setServiceId("");
-      setTierId("");
-      setAssignedToId("");
-      const tomorrow = new Date();
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      setPostingDate(tomorrow.toISOString().split("T")[0]);
-      setPostingTime("14:00");
-      setRawAssetsUrl("");
-      setBrief("");
-      setIsUrgent(false);
+    if (!isOpen) return;
+
+    let cancelled = false;
+
+    const resetAndLoad = async () => {
+      if (taskToEdit) {
+        setTitle(taskToEdit.title || "");
+        setCompanyId(taskToEdit.companyId || "");
+        setServiceId(taskToEdit.serviceId || "");
+        setTierId(taskToEdit.tierId || "");
+        setAssignedToId(taskToEdit.assignedToId || "");
+        setPostingDate(
+          taskToEdit.postingDate
+            ? String(taskToEdit.postingDate).slice(0, 10)
+            : getDefaultTomorrowDate()
+        );
+        setPostingTime(taskToEdit.postingTime || "14:00");
+        setRawAssetsUrl(taskToEdit.rawAssetsUrl || "");
+        setBrief(taskToEdit.brief || "");
+        setIsUrgent(Boolean(taskToEdit.isUrgent));
+      } else {
+        setTitle("");
+        setCompanyId("");
+        setServiceId("");
+        setTierId("");
+        setAssignedToId("");
+        setPostingDate(getDefaultTomorrowDate());
+        setPostingTime("14:00");
+        setRawAssetsUrl("");
+        setBrief("");
+        setIsUrgent(false);
+      }
       setFieldErrors({});
+      setLoadingLookups(true);
 
-      const loadLookups = async () => {
-        setLoadingLookups(true);
-        try {
-          const [comps, servs, staff] = await Promise.all([
-            companyService.getAllCompanies(),
-            serviceDepartmentService.getAllServices(true),
-            userService.getAllUsers().catch(() => []),
-          ]);
-          setCompanies(comps);
-          setServices(servs);
-          setUsers(staff);
+      const results = await Promise.allSettled([
+        companyService.getAllCompanies(),
+        serviceDepartmentService.getAllServices(true),
+        userService.getAllUsers(),
+      ]);
 
-          if (comps.length > 0) setCompanyId(comps[0].id);
-          if (servs.length > 0) {
-            setServiceId(servs[0].id);
-            const firstTiers = servs[0].tiers || servs[0].pricingTiers || [];
-            if (firstTiers.length > 0) setTierId(firstTiers[0].id);
-          }
-          if (staff.length > 0) setAssignedToId(staff[0].id);
-        } catch (err: unknown) {
-          toast.handleApiError(err);
-        } finally {
-          setLoadingLookups(false);
+      if (cancelled) return;
+
+      const comps = settledValue(results[0], []);
+      const servs = settledValue(results[1], []);
+      const staff = settledValue(results[2], []);
+
+      setCompanies(comps);
+      setServices(servs);
+      setUsers(staff);
+
+      if (!taskToEdit) {
+        if (comps.length > 0) setCompanyId(comps[0].id);
+        if (servs.length > 0) {
+          setServiceId(servs[0].id);
+          const firstTiers = Array.isArray(servs[0].tiers)
+            ? servs[0].tiers
+            : Array.isArray(servs[0].pricingTiers)
+            ? servs[0].pricingTiers
+            : [];
+          if (firstTiers.length > 0) setTierId(firstTiers[0].id);
         }
-      };
+        if (staff.length > 0) setAssignedToId(staff[0].id);
+      }
 
-      loadLookups();
-    }
-  }, [isOpen, toast]);
+      if (
+        results[0].status === "rejected" &&
+        results[1].status === "rejected"
+      ) {
+        toast.handleApiError(results[0].reason);
+      }
+
+      setLoadingLookups(false);
+    };
+
+    void resetAndLoad();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, taskToEdit, toast]);
 
   // Derived tiers list based on selected service
   const availableTiers: ServiceTier[] = (() => {
     if (!serviceId) return [];
     const found = services.find((s) => s.id === serviceId);
-    return found ? found.tiers || found.pricingTiers || [] : [];
+    if (!found) return [];
+    return Array.isArray(found.tiers)
+      ? found.tiers
+      : Array.isArray(found.pricingTiers)
+      ? found.pricingTiers
+      : [];
   })();
 
   const handleServiceChange = (newServiceId: string) => {
     setServiceId(newServiceId);
     const found = services.find((s) => s.id === newServiceId);
-    const tiers = found ? found.tiers || found.pricingTiers || [] : [];
+    const tiers = found
+      ? Array.isArray(found.tiers)
+        ? found.tiers
+        : Array.isArray(found.pricingTiers)
+        ? found.pricingTiers
+        : []
+      : [];
     if (tiers.length > 0) {
       setTierId(tiers[0].id);
     } else {
@@ -147,7 +204,8 @@ export default function TaskDrawer({
       try {
         new URL(rawAssetsUrl.trim());
       } catch {
-        errors.rawAssetsUrl = "Please provide a valid URL (e.g. Google Drive link).";
+        errors.rawAssetsUrl =
+          "Please provide a valid URL (e.g. Google Drive link).";
       }
     }
 
@@ -161,21 +219,38 @@ export default function TaskDrawer({
 
     setIsSubmitting(true);
     try {
-      const payload: CreateTaskDto = {
-        title: title.trim(),
-        companyId,
-        serviceId,
-        tierId,
-        assignedToId,
-        postingDate,
-        postingTime,
-        rawAssetsUrl: rawAssetsUrl.trim() || undefined,
-        brief: brief.trim() || undefined,
-        isUrgent,
-      };
+      if (taskToEdit) {
+        const updatePayload: UpdateTaskDto = {
+          title: title.trim(),
+          companyId,
+          serviceId,
+          tierId,
+          assignedToId,
+          postingDate,
+          postingTime,
+          rawAssetsUrl: rawAssetsUrl.trim() || undefined,
+          brief: brief.trim() || undefined,
+          isUrgent,
+        };
+        await taskService.updateTask(taskToEdit.id, updatePayload);
+        toast.success(`Task "${title.trim()}" updated successfully`);
+      } else {
+        const payload: CreateTaskDto = {
+          title: title.trim(),
+          companyId,
+          serviceId,
+          tierId,
+          assignedToId,
+          postingDate,
+          postingTime,
+          rawAssetsUrl: rawAssetsUrl.trim() || undefined,
+          brief: brief.trim() || undefined,
+          isUrgent,
+        };
+        await taskService.createTask(payload);
+        toast.success(`Task "${title.trim()}" scheduled and rate locked`);
+      }
 
-      await taskService.createTask(payload);
-      toast.success(`Task "${title.trim()}" scheduled and rate locked`, 201);
       onSuccess();
       onClose();
     } catch (err: unknown) {
@@ -189,16 +264,19 @@ export default function TaskDrawer({
     <SlidingDrawer
       isOpen={isOpen}
       onClose={onClose}
-      title="Schedule &amp; Assign Task"
-      subtitle="Create an operational deliverable, assign staff, and lock compensation rates onto the production calendar."
-      widthClass="w-full sm:max-w-xl lg:w-[48vw] lg:max-w-3xl"
+      title={taskToEdit ? "Edit Scheduled Task" : "Schedule & Assign Task"}
+      subtitle={
+        taskToEdit
+          ? "Update deliverable details, assigned staff member, or posting schedule."
+          : "Create an operational deliverable, assign staff, and lock compensation rates onto the production calendar."
+      }
+      widthClass="sm:max-w-xl lg:w-[48vw] lg:max-w-3xl"
     >
       <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Loading state indicator */}
         {loadingLookups && (
           <div className="p-3.5 rounded-xl bg-bg-app border border-border-subtle flex items-center gap-2.5 text-xs text-gray-400">
             <Loader2 className="w-4 h-4 animate-spin text-brand-accent" />
-            <span>Loading live companies, services, and staff...</span>
+            <span>Loading companies, services, and team members...</span>
           </div>
         )}
 
@@ -214,10 +292,11 @@ export default function TaskDrawer({
               value={title}
               onChange={(e) => {
                 setTitle(e.target.value);
-                if (fieldErrors.title) setFieldErrors((p) => ({ ...p, title: "" }));
+                if (fieldErrors.title)
+                  setFieldErrors((p) => ({ ...p, title: "" }));
               }}
               placeholder="e.g. Vitamin C Serum Hook Reel, Brand Reveal Motion Graphics"
-              className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-semibold outline-none bg-bg-app transition-all placeholder:text-gray-400 ${
+              className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-semibold outline-none bg-bg-app text-text-primary transition-all placeholder:text-gray-400 ${
                 fieldErrors.title
                   ? "border-red-500 focus:ring-1 focus:ring-red-500"
                   : "border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
@@ -225,7 +304,9 @@ export default function TaskDrawer({
             />
           </div>
           {fieldErrors.title && (
-            <p className="text-[11px] text-red-500 mt-1.5 font-medium">{fieldErrors.title}</p>
+            <p className="text-[11px] text-red-500 mt-1.5 font-medium">
+              {fieldErrors.title}
+            </p>
           )}
         </div>
 
@@ -244,7 +325,7 @@ export default function TaskDrawer({
                     onClose();
                     onRequestCreateCompany();
                   }}
-                  className="text-[10px] text-brand-accent font-bold hover:underline"
+                  className="text-[11px] text-brand-accent font-bold hover:underline cursor-pointer"
                 >
                   + Add Company
                 </button>
@@ -256,24 +337,36 @@ export default function TaskDrawer({
                 value={companyId}
                 onChange={(e) => {
                   setCompanyId(e.target.value);
-                  if (fieldErrors.companyId) setFieldErrors((p) => ({ ...p, companyId: "" }));
+                  if (fieldErrors.companyId)
+                    setFieldErrors((p) => ({ ...p, companyId: "" }));
                 }}
                 disabled={companies.length === 0}
-                className="w-full h-11 pl-10 pr-8 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs font-semibold outline-none bg-bg-app transition-all appearance-none cursor-pointer"
+                className="w-full h-11 pl-10 pr-8 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs font-semibold text-text-primary outline-none bg-bg-app transition-all appearance-none cursor-pointer"
               >
                 {companies.length === 0 ? (
-                  <option value="">No companies found</option>
+                  <option
+                    value=""
+                    className="bg-bg-surface text-text-primary"
+                  >
+                    No companies found
+                  </option>
                 ) : (
                   companies.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.companyName}
+                    <option
+                      key={c.id}
+                      value={c.id}
+                      className="bg-bg-surface text-text-primary"
+                    >
+                      {c.companyName || "Client Company"}
                     </option>
                   ))
                 )}
               </select>
             </div>
             {fieldErrors.companyId && (
-              <p className="text-[11px] text-red-500 mt-1.5 font-medium">{fieldErrors.companyId}</p>
+              <p className="text-[11px] text-red-500 mt-1.5 font-medium">
+                {fieldErrors.companyId}
+              </p>
             )}
           </div>
 
@@ -292,21 +385,33 @@ export default function TaskDrawer({
                     setFieldErrors((p) => ({ ...p, assignedToId: "" }));
                 }}
                 disabled={users.length === 0}
-                className="w-full h-11 pl-10 pr-8 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs font-semibold outline-none bg-bg-app transition-all appearance-none cursor-pointer"
+                className="w-full h-11 pl-10 pr-8 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs font-semibold text-text-primary outline-none bg-bg-app transition-all appearance-none cursor-pointer"
               >
                 {users.length === 0 ? (
-                  <option value="">No team members found</option>
+                  <option
+                    value=""
+                    className="bg-bg-surface text-text-primary"
+                  >
+                    No team members found
+                  </option>
                 ) : (
                   users.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} ({u.role?.toUpperCase()})
+                    <option
+                      key={u.id}
+                      value={u.id}
+                      className="bg-bg-surface text-text-primary"
+                    >
+                      {u.name || u.email || "Team Member"} (
+                      {String(u.role || "USER").toUpperCase()})
                     </option>
                   ))
                 )}
               </select>
             </div>
             {fieldErrors.assignedToId && (
-              <p className="text-[11px] text-red-500 mt-1.5 font-medium">{fieldErrors.assignedToId}</p>
+              <p className="text-[11px] text-red-500 mt-1.5 font-medium">
+                {fieldErrors.assignedToId}
+              </p>
             )}
           </div>
         </div>
@@ -315,22 +420,45 @@ export default function TaskDrawer({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-bg-app border border-border-subtle">
           {/* Service Department */}
           <div>
-            <label className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
-              Service Department <span className="text-red-500">*</span>
-            </label>
+            <div className="flex items-center justify-between mb-2">
+              <label className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                Service Department <span className="text-red-500">*</span>
+              </label>
+              {services.length === 0 && onRequestCreateService && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onRequestCreateService();
+                  }}
+                  className="text-[11px] text-brand-accent font-bold hover:underline cursor-pointer"
+                >
+                  + Add Service
+                </button>
+              )}
+            </div>
             <div className="relative">
               <Briefcase className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
               <select
                 value={serviceId}
                 onChange={(e) => handleServiceChange(e.target.value)}
                 disabled={services.length === 0}
-                className="w-full h-10 pl-10 pr-8 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs font-semibold outline-none bg-bg-surface transition-all appearance-none cursor-pointer"
+                className="w-full h-11 pl-10 pr-8 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs font-semibold text-text-primary outline-none bg-bg-surface transition-all appearance-none cursor-pointer"
               >
                 {services.length === 0 ? (
-                  <option value="">No services found</option>
+                  <option
+                    value=""
+                    className="bg-bg-surface text-text-primary"
+                  >
+                    No services found
+                  </option>
                 ) : (
                   services.map((s) => (
-                    <option key={s.id} value={s.id}>
+                    <option
+                      key={s.id}
+                      value={s.id}
+                      className="bg-bg-surface text-text-primary"
+                    >
                       {s.name} ({s.code})
                     </option>
                   ))
@@ -350,24 +478,36 @@ export default function TaskDrawer({
                 value={tierId}
                 onChange={(e) => {
                   setTierId(e.target.value);
-                  if (fieldErrors.tierId) setFieldErrors((p) => ({ ...p, tierId: "" }));
+                  if (fieldErrors.tierId)
+                    setFieldErrors((p) => ({ ...p, tierId: "" }));
                 }}
                 disabled={availableTiers.length === 0}
-                className="w-full h-10 pl-10 pr-8 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs font-semibold outline-none bg-bg-surface transition-all appearance-none cursor-pointer"
+                className="w-full h-11 pl-10 pr-8 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs font-semibold text-text-primary outline-none bg-bg-surface transition-all appearance-none cursor-pointer"
               >
                 {availableTiers.length === 0 ? (
-                  <option value="">No tiers for this service</option>
+                  <option
+                    value=""
+                    className="bg-bg-surface text-text-primary"
+                  >
+                    No tiers for this service
+                  </option>
                 ) : (
                   availableTiers.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} — ${t.defaultRateUsd?.toFixed(2)} USD
+                    <option
+                      key={t.id}
+                      value={t.id}
+                      className="bg-bg-surface text-text-primary"
+                    >
+                      {t.name} — ${safeNumber(t.defaultRateUsd).toFixed(2)} USD
                     </option>
                   ))
                 )}
               </select>
             </div>
             {fieldErrors.tierId && (
-              <p className="text-[11px] text-red-500 mt-1 font-medium">{fieldErrors.tierId}</p>
+              <p className="text-[11px] text-red-500 mt-1 font-medium">
+                {fieldErrors.tierId}
+              </p>
             )}
           </div>
         </div>
@@ -385,9 +525,10 @@ export default function TaskDrawer({
                 value={postingDate}
                 onChange={(e) => {
                   setPostingDate(e.target.value);
-                  if (fieldErrors.postingDate) setFieldErrors((p) => ({ ...p, postingDate: "" }));
+                  if (fieldErrors.postingDate)
+                    setFieldErrors((p) => ({ ...p, postingDate: "" }));
                 }}
-                className="w-full h-11 pl-10 pr-4 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs font-semibold outline-none bg-bg-app transition-all"
+                className="w-full h-11 pl-10 pr-4 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs font-semibold text-text-primary outline-none bg-bg-app transition-all"
               />
             </div>
             <p className="text-[10px] text-gray-400 mt-1">
@@ -405,7 +546,7 @@ export default function TaskDrawer({
                 type="time"
                 value={postingTime}
                 onChange={(e) => setPostingTime(e.target.value)}
-                className="w-full h-11 pl-10 pr-4 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs font-semibold outline-none bg-bg-app transition-all"
+                className="w-full h-11 pl-10 pr-4 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs font-semibold text-text-primary outline-none bg-bg-app transition-all"
               />
             </div>
           </div>
@@ -423,10 +564,11 @@ export default function TaskDrawer({
               value={rawAssetsUrl}
               onChange={(e) => {
                 setRawAssetsUrl(e.target.value);
-                if (fieldErrors.rawAssetsUrl) setFieldErrors((p) => ({ ...p, rawAssetsUrl: "" }));
+                if (fieldErrors.rawAssetsUrl)
+                  setFieldErrors((p) => ({ ...p, rawAssetsUrl: "" }));
               }}
               placeholder="https://drive.google.com/drive/folders/raw-footage"
-              className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-mono font-medium outline-none bg-bg-app transition-all placeholder:font-sans placeholder:text-gray-400 ${
+              className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-mono font-medium text-text-primary outline-none bg-bg-app transition-all placeholder:font-sans placeholder:text-gray-400 ${
                 fieldErrors.rawAssetsUrl
                   ? "border-red-500 focus:ring-1 focus:ring-red-500"
                   : "border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
@@ -434,7 +576,9 @@ export default function TaskDrawer({
             />
           </div>
           {fieldErrors.rawAssetsUrl ? (
-            <p className="text-[11px] text-red-500 mt-1 font-medium">{fieldErrors.rawAssetsUrl}</p>
+            <p className="text-[11px] text-red-500 mt-1 font-medium">
+              {fieldErrors.rawAssetsUrl}
+            </p>
           ) : (
             <p className="text-[11px] text-gray-400 mt-1">
               Google Drive, Dropbox, or Frame.io asset folder for the creator.
@@ -452,15 +596,15 @@ export default function TaskDrawer({
             value={brief}
             onChange={(e) => setBrief(e.target.value)}
             placeholder="e.g. Strong 3-second hook with Amharic captions and color grade matched to Brand Guidelines."
-            className="w-full p-3.5 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs outline-none bg-bg-app transition-all placeholder:text-gray-400 resize-none"
+            className="w-full p-3.5 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs text-text-primary outline-none bg-bg-app transition-all placeholder:text-gray-400 resize-none"
           />
         </div>
 
         {/* Urgent Flag Toggle */}
-        <div className="p-4 rounded-xl bg-bg-app border border-border-subtle flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-bg-app border border-border-subtle flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div
-              className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+              className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
                 isUrgent
                   ? "bg-red-500/10 text-red-500 border border-red-500/20"
                   : "bg-gray-100 dark:bg-gray-800 text-gray-400"
@@ -469,9 +613,11 @@ export default function TaskDrawer({
               <AlertTriangle className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-xs font-bold text-text-primary">Urgent Priority Flag</p>
+              <p className="text-xs font-bold text-text-primary">
+                Urgent Priority Flag
+              </p>
               <p className="text-[11px] text-gray-400 mt-0.5">
-                Displays high-priority visual indicator on calendar and task feeds.
+                Highlights this deliverable as urgent across calendar and task feeds.
               </p>
             </div>
           </div>
@@ -479,6 +625,7 @@ export default function TaskDrawer({
           <button
             type="button"
             onClick={() => setIsUrgent(!isUrgent)}
+            aria-label="Toggle urgent priority"
             className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
               isUrgent ? "bg-red-500" : "bg-gray-300 dark:bg-gray-700"
             }`}
@@ -503,18 +650,20 @@ export default function TaskDrawer({
           </button>
           <button
             type="submit"
-            disabled={isSubmitting || companies.length === 0 || services.length === 0}
+            disabled={
+              isSubmitting || companies.length === 0 || services.length === 0
+            }
             className="px-6 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary font-bold text-xs tracking-wide shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 min-h-[44px]"
           >
             {isSubmitting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Scheduling Task...</span>
+                <span>{taskToEdit ? "Saving..." : "Scheduling Task..."}</span>
               </>
             ) : (
               <>
                 <CheckCircle2 className="w-4 h-4" />
-                <span>Schedule Task</span>
+                <span>{taskToEdit ? "Save Changes" : "Schedule Task"}</span>
               </>
             )}
           </button>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import Image from "next/image";
 import {
   Plus,
@@ -17,6 +17,7 @@ import {
   Trash2,
   FileText,
   Briefcase,
+  AlertCircle,
 } from "lucide-react";
 import { Company, ServiceDepartment, ServiceTier } from "@/types/api.types";
 import companyService from "@/services/companyService";
@@ -24,16 +25,24 @@ import serviceDepartmentService from "@/services/serviceDepartmentService";
 import { useToast } from "@/contexts/ToastContext";
 import AnimatedCounter from "@/components/dashboard/AnimatedCounter";
 import CompanyDrawer from "@/components/companies/CompanyDrawer";
-import ServiceDrawer from "@/components/services/ServiceDrawer";
-import TierDrawer from "@/components/tiers/TierDrawer";
 import ConfirmationModal from "@/components/common/ConfirmationModal";
+import {
+  extractErrorMessage,
+  isImageUrl,
+  safeDate,
+  safeString,
+  settledValue,
+} from "@/utils/apiHelpers";
 
 export default function CompaniesManagementPage() {
   const toast = useToast();
+  const mountedRef = useRef(true);
+
   const [companies, setCompanies] = useState<Company[]>([]);
   const [services, setServices] = useState<ServiceDepartment[]>([]);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Search & Filters
   const [searchTerm, setSearchTerm] = useState("");
@@ -43,36 +52,59 @@ export default function CompaniesManagementPage() {
   // Drawer states
   const [isCompanyDrawerOpen, setIsCompanyDrawerOpen] = useState(false);
   const [companyToEdit, setCompanyToEdit] = useState<Company | null>(null);
-  const [isServiceDrawerOpen, setIsServiceDrawerOpen] = useState(false);
-  const [isTierDrawerOpen, setIsTierDrawerOpen] = useState(false);
 
   // Delete confirmation modal state
   const [companyToDelete, setCompanyToDelete] = useState<Company | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const fetchCompaniesAndMetadata = useCallback(async () => {
-    try {
-      const [companiesData, servicesData] = await Promise.all([
+  const fetchCompaniesAndMetadata = useCallback(
+    async (showRefreshToast = false) => {
+      setLoadError(null);
+      const results = await Promise.allSettled([
         companyService.getAllCompanies(),
         serviceDepartmentService.getAllServices(true),
       ]);
-      setCompanies(companiesData);
-      setServices(servicesData);
-    } catch (err: unknown) {
-      toast.handleApiError(err);
-    } finally {
+
+      if (!mountedRef.current) return;
+
+      const compResult = results[0];
+      if (compResult.status === "rejected") {
+        const msg = extractErrorMessage(
+          compResult.reason,
+          "Unable to load companies directory."
+        );
+        setLoadError(msg);
+        toast.error(msg);
+      } else if (showRefreshToast) {
+        toast.success("Company directory updated");
+      }
+
+      const companiesData = settledValue(compResult, []);
+      const servicesData = settledValue(results[1], []);
+
+      setCompanies(Array.isArray(companiesData) ? companiesData : []);
+      setServices(Array.isArray(servicesData) ? servicesData : []);
       setLoading(false);
       setIsRefreshing(false);
-    }
-  }, [toast]);
+    },
+    [toast]
+  );
 
   useEffect(() => {
-    fetchCompaniesAndMetadata();
+    mountedRef.current = true;
+    void Promise.resolve().then(() => {
+      if (mountedRef.current) {
+        void fetchCompaniesAndMetadata(false);
+      }
+    });
+    return () => {
+      mountedRef.current = false;
+    };
   }, [fetchCompaniesAndMetadata]);
 
   const handleRefresh = () => {
     setIsRefreshing(true);
-    fetchCompaniesAndMetadata();
+    void fetchCompaniesAndMetadata(true);
   };
 
   const handleCreateNew = () => {
@@ -91,11 +123,10 @@ export default function CompaniesManagementPage() {
     try {
       await companyService.deleteCompany(companyToDelete.id);
       toast.success(
-        `Company "${companyToDelete.companyName}" deleted successfully`,
-        200
+        `Company "${safeString(companyToDelete.companyName, "Company")}" deleted successfully`
       );
       setCompanyToDelete(null);
-      fetchCompaniesAndMetadata();
+      void fetchCompaniesAndMetadata(false);
     } catch (err: unknown) {
       toast.handleApiError(err);
     } finally {
@@ -103,35 +134,53 @@ export default function CompaniesManagementPage() {
     }
   };
 
-  // Extract all available tiers across live services
-  const allTiers: ServiceTier[] = services.flatMap(
-    (s) => s.tiers || s.pricingTiers || []
+  const allTiers: ServiceTier[] = useMemo(
+    () =>
+      services.flatMap((s) =>
+        Array.isArray(s.tiers)
+          ? s.tiers
+          : Array.isArray(s.pricingTiers)
+          ? s.pricingTiers
+          : []
+      ),
+    [services]
   );
 
-  // Filter companies
-  const filteredCompanies = companies.filter((c) => {
-    const q = searchTerm.toLowerCase();
-    const matchesSearch =
-      c.companyName?.toLowerCase().includes(q) ||
-      c.managerName?.toLowerCase().includes(q) ||
-      c.managerPhone?.toLowerCase().includes(q);
+  const filteredCompanies = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return companies.filter((c) => {
+      if (!c) return false;
+      const matchesSearch =
+        !q ||
+        safeString(c.companyName).toLowerCase().includes(q) ||
+        safeString(c.managerName).toLowerCase().includes(q) ||
+        safeString(c.managerPhone).toLowerCase().includes(q);
 
-    const matchesService =
-      serviceFilter === "ALL" ||
-      c.serviceId === serviceFilter ||
-      (c.serviceNames && c.serviceNames.some((sn) => sn.toLowerCase().includes(serviceFilter.toLowerCase())));
+      const matchesService =
+        serviceFilter === "ALL" ||
+        c.serviceId === serviceFilter ||
+        (Array.isArray(c.serviceNames) &&
+          c.serviceNames.some((sn) =>
+            safeString(sn).toLowerCase().includes(serviceFilter.toLowerCase())
+          ));
 
-    const matchesTier =
-      tierFilter === "ALL" ||
-      c.tierId === tierFilter ||
-      (c.tierName && c.tierName.toLowerCase().includes(tierFilter.toLowerCase()));
+      const matchesTier =
+        tierFilter === "ALL" ||
+        c.tierId === tierFilter ||
+        (c.tierName &&
+          safeString(c.tierName)
+            .toLowerCase()
+            .includes(tierFilter.toLowerCase()));
 
-    return matchesSearch && matchesService && matchesTier;
-  });
+      return matchesSearch && matchesService && matchesTier;
+    });
+  }, [companies, searchTerm, serviceFilter, tierFilter]);
 
   const totalCompanies = companies.length;
-  const activeCompanies = companies.filter((c) => !c.isArchived).length;
-  const companiesWithDocs = companies.filter((c) => !!c.documentUrl).length;
+  const activeCompanies = companies.filter((c) => !c?.isArchived).length;
+  const companiesWithDocs = companies.filter((c) =>
+    Boolean(c?.documentUrl)
+  ).length;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -148,12 +197,13 @@ export default function CompaniesManagementPage() {
             Companies Management
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-xl">
-            Directory of registered brand clients, assigned deliverable tiers, active service department contracts, and official documents.
+            Directory of registered brand clients, management contacts, and official logos or documents.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
           <button
+            type="button"
             onClick={handleRefresh}
             disabled={isRefreshing}
             className="p-3 rounded-xl border border-border-subtle text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-colors flex items-center gap-2 text-xs font-bold cursor-pointer disabled:opacity-50 min-h-[44px]"
@@ -166,6 +216,7 @@ export default function CompaniesManagementPage() {
           </button>
 
           <button
+            type="button"
             onClick={handleCreateNew}
             className="px-5 py-3 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary font-bold text-xs tracking-wide shadow-md hover:shadow-lg transition-all duration-300 flex items-center gap-2 cursor-pointer hover:-translate-y-0.5 min-h-[44px]"
           >
@@ -174,6 +225,22 @@ export default function CompaniesManagementPage() {
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 text-xs text-red-600 dark:text-red-400">
+            <AlertCircle className="w-5 h-5 shrink-0" />
+            <span className="font-medium">{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleRefresh}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-brand-primary text-white text-xs font-bold cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Metric Cards Row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
@@ -227,7 +294,9 @@ export default function CompaniesManagementPage() {
                 <AnimatedCounter value={companiesWithDocs} />
               )}
             </div>
-            <p className="text-[11px] text-gray-400 mt-0.5">With cloud attachments</p>
+            <p className="text-[11px] text-gray-400 mt-0.5">
+              With cloud attachments
+            </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-bg-app border border-border-subtle text-gray-500 flex items-center justify-center">
             <FileText className="w-5 h-5 text-brand-accent" />
@@ -249,45 +318,58 @@ export default function CompaniesManagementPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* Department / Service Filter */}
-          <div className="flex items-center gap-1.5 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs">
-            <Layers className="w-3.5 h-3.5 text-gray-400 ml-2" />
-            <select
-              value={serviceFilter}
-              onChange={(e) => setServiceFilter(e.target.value)}
-              className="bg-transparent text-xs font-semibold text-text-primary outline-none py-1 px-2 cursor-pointer"
-            >
-              <option value="ALL">All Departments</option>
-              {services.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
+          {services.length > 0 && (
+            <div className="flex items-center gap-1.5 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs min-h-[44px]">
+              <Layers className="w-3.5 h-3.5 text-gray-400 ml-2 shrink-0" />
+              <select
+                value={serviceFilter}
+                onChange={(e) => setServiceFilter(e.target.value)}
+                className="bg-transparent text-xs font-semibold text-text-primary outline-none py-1.5 px-2 cursor-pointer"
+              >
+                <option value="ALL" className="bg-bg-surface text-text-primary">
+                  All Departments
                 </option>
-              ))}
-            </select>
-          </div>
+                {services.map((s) => (
+                  <option
+                    key={s.id}
+                    value={s.id}
+                    className="bg-bg-surface text-text-primary"
+                  >
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
-          {/* Tier Filter */}
-          <div className="flex items-center gap-1.5 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs">
-            <Tags className="w-3.5 h-3.5 text-gray-400 ml-2" />
-            <select
-              value={tierFilter}
-              onChange={(e) => setTierFilter(e.target.value)}
-              className="bg-transparent text-xs font-semibold text-text-primary outline-none py-1 px-2 cursor-pointer"
-            >
-              <option value="ALL">All Pricing Tiers</option>
-              {allTiers.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
+          {allTiers.length > 0 && (
+            <div className="flex items-center gap-1.5 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs min-h-[44px]">
+              <Tags className="w-3.5 h-3.5 text-gray-400 ml-2 shrink-0" />
+              <select
+                value={tierFilter}
+                onChange={(e) => setTierFilter(e.target.value)}
+                className="bg-transparent text-xs font-semibold text-text-primary outline-none py-1.5 px-2 cursor-pointer"
+              >
+                <option value="ALL" className="bg-bg-surface text-text-primary">
+                  All Pricing Tiers
                 </option>
-              ))}
-            </select>
-          </div>
+                {allTiers.map((t) => (
+                  <option
+                    key={t.id}
+                    value={t.id}
+                    className="bg-bg-surface text-text-primary"
+                  >
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Directory Table (Desktop) / Cards (Mobile) */}
+      {/* Directory Table (Desktop) / Cards (Mobile & Tablet) */}
       <div className="bg-bg-surface rounded-2xl border border-border-subtle shadow-sm overflow-hidden transition-colors">
-        {/* Desktop Data Table */}
         <div className="hidden lg:block overflow-x-auto">
           <table className="w-full text-left border-collapse min-w-[850px]">
             <thead className="sticky top-0 bg-bg-surface z-10 border-b border-border-subtle">
@@ -295,8 +377,8 @@ export default function CompaniesManagementPage() {
                 <th className="py-4 px-6">Company Entity</th>
                 <th className="py-4 px-6">Management Contact</th>
                 <th className="py-4 px-6">Registration Date</th>
-                <th className="py-4 px-6">Contract Alignment</th>
-                <th className="py-4 px-6">Document</th>
+                <th className="py-4 px-6">Account Status</th>
+                <th className="py-4 px-6">Logo / Document</th>
                 <th className="py-4 px-6 text-right">Actions</th>
               </tr>
             </thead>
@@ -306,7 +388,7 @@ export default function CompaniesManagementPage() {
                   <td colSpan={6} className="py-16 text-center text-gray-400">
                     <div className="flex items-center justify-center gap-2">
                       <RefreshCw className="w-4 h-4 animate-spin text-brand-accent" />
-                      <span>Loading registered companies from live API...</span>
+                      <span>Loading registered companies...</span>
                     </div>
                   </td>
                 </tr>
@@ -319,7 +401,9 @@ export default function CompaniesManagementPage() {
                         No companies found
                       </p>
                       <p className="text-xs text-gray-500">
-                        {searchTerm || serviceFilter !== "ALL" || tierFilter !== "ALL"
+                        {searchTerm ||
+                        serviceFilter !== "ALL" ||
+                        tierFilter !== "ALL"
                           ? "Try adjusting your search terms or filter selections."
                           : "Get started by registering your first client company."}
                       </p>
@@ -327,8 +411,9 @@ export default function CompaniesManagementPage() {
                         serviceFilter === "ALL" &&
                         tierFilter === "ALL" && (
                           <button
+                            type="button"
                             onClick={handleCreateNew}
-                            className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-primary text-white hover:bg-brand-accent hover:text-brand-primary font-bold text-xs transition-colors cursor-pointer"
+                            className="mt-2 min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-primary text-white hover:bg-brand-accent hover:text-brand-primary font-bold text-xs transition-colors cursor-pointer"
                           >
                             <Plus className="w-3.5 h-3.5" />
                             <span>Register Company</span>
@@ -339,37 +424,34 @@ export default function CompaniesManagementPage() {
                 </tr>
               ) : (
                 filteredCompanies.map((company) => {
-                  const monogram = (company.companyName || "C")
-                    .split(" ")
-                    .map((n) => n[0])
-                    .join("")
-                    .toUpperCase()
-                    .slice(0, 2);
+                  const name = safeString(company.companyName, "Client Company");
+                  const monogram =
+                    name
+                      .split(" ")
+                      .filter(Boolean)
+                      .map((n) => n[0])
+                      .join("")
+                      .toUpperCase()
+                      .slice(0, 2) || "CO";
 
-                  const isImage =
-                    company.documentUrl &&
-                    (company.documentUrl.endsWith(".png") ||
-                      company.documentUrl.endsWith(".jpg") ||
-                      company.documentUrl.endsWith(".jpeg") ||
-                      company.documentUrl.endsWith(".webp") ||
-                      company.documentUrl.endsWith(".svg"));
+                  const docIsImage = isImageUrl(company.documentUrl);
 
                   return (
                     <tr
                       key={company.id}
                       className="hover:bg-border-subtle/30 transition-colors group"
                     >
-                      {/* Company Name & Monogram Logo */}
                       <td className="py-4 px-6">
                         <div className="flex items-center gap-3.5">
                           <div className="relative w-11 h-11 rounded-xl bg-brand-primary text-brand-accent font-extrabold text-sm flex items-center justify-center ring-1 ring-border-subtle overflow-hidden shrink-0 shadow-sm">
-                            {isImage && company.documentUrl ? (
+                            {docIsImage && company.documentUrl ? (
                               <Image
                                 src={company.documentUrl}
-                                alt={company.companyName}
+                                alt={name}
                                 fill
                                 sizes="44px"
                                 className="object-cover"
+                                unoptimized
                               />
                             ) : (
                               <span>{monogram}</span>
@@ -377,51 +459,46 @@ export default function CompaniesManagementPage() {
                           </div>
                           <div className="min-w-0">
                             <p className="font-bold text-text-primary group-hover:text-brand-accent transition-colors truncate text-sm">
-                              {company.companyName}
+                              {name}
                             </p>
-                            <p className="text-[11px] text-gray-400 font-mono truncate">
-                              ID: {company.id.slice(0, 8)}...
+                            <p className="text-[11px] text-gray-400 truncate">
+                              {company.isArchived
+                                ? "Archived Client"
+                                : "Active Client Account"}
                             </p>
                           </div>
                         </div>
                       </td>
 
-                      {/* Management Contact */}
                       <td className="py-4 px-6 whitespace-nowrap">
                         <div className="space-y-1">
                           <div className="flex items-center gap-1.5 font-medium text-text-primary">
                             <User className="w-3.5 h-3.5 text-gray-400" />
-                            <span>{company.managerName}</span>
+                            <span>
+                              {safeString(company.managerName, "Unassigned")}
+                            </span>
                           </div>
-                          <div className="flex items-center gap-1.5 text-gray-400 font-mono text-[11px]">
-                            <Phone className="w-3 h-3 text-brand-accent" />
-                            <a
-                              href={`tel:${company.managerPhone}`}
-                              className="hover:text-brand-accent transition-colors"
-                            >
-                              {company.managerPhone}
-                            </a>
-                          </div>
+                          {company.managerPhone && (
+                            <div className="flex items-center gap-1.5 text-gray-400 font-mono text-[11px]">
+                              <Phone className="w-3 h-3 text-brand-accent" />
+                              <a
+                                href={`tel:${company.managerPhone}`}
+                                className="hover:text-brand-accent transition-colors"
+                              >
+                                {company.managerPhone}
+                              </a>
+                            </div>
+                          )}
                         </div>
                       </td>
 
-                      {/* Registration Date */}
                       <td className="py-4 px-6 whitespace-nowrap text-gray-500 dark:text-gray-400">
                         <div className="flex items-center gap-1.5">
                           <Calendar className="w-3.5 h-3.5 text-gray-400" />
-                          <span>
-                            {company.date
-                              ? new Date(company.date).toLocaleDateString(undefined, {
-                                  year: "numeric",
-                                  month: "short",
-                                  day: "numeric",
-                                })
-                              : "—"}
-                          </span>
+                          <span>{safeDate(company.date)}</span>
                         </div>
                       </td>
 
-                      {/* Contract Alignment (Tier Badge / Service Tag) */}
                       <td className="py-4 px-6 whitespace-nowrap">
                         <div className="flex flex-col gap-1 items-start">
                           {company.tierName ? (
@@ -430,27 +507,13 @@ export default function CompaniesManagementPage() {
                               {company.tierName}
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-bg-app border border-border-subtle text-gray-400">
-                              Standard Client
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-bg-app border border-border-subtle text-gray-500">
+                              {company.isArchived ? "Archived" : "Standard Client"}
                             </span>
-                          )}
-
-                          {company.serviceNames && company.serviceNames.length > 0 && (
-                            <div className="flex flex-wrap gap-1">
-                              {company.serviceNames.slice(0, 2).map((sn, idx) => (
-                                <span
-                                  key={idx}
-                                  className="text-[9px] font-semibold text-brand-primary dark:text-brand-accent"
-                                >
-                                  • {sn}
-                                </span>
-                              ))}
-                            </div>
                           )}
                         </div>
                       </td>
 
-                      {/* Document Attachment */}
                       <td className="py-4 px-6 whitespace-nowrap">
                         {company.documentUrl ? (
                           <a
@@ -460,28 +523,31 @@ export default function CompaniesManagementPage() {
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border-subtle bg-bg-app hover:bg-border-subtle/50 text-[11px] font-bold text-brand-primary dark:text-brand-accent transition-colors"
                           >
                             <FileText className="w-3.5 h-3.5" />
-                            <span>View Doc</span>
+                            <span>View File</span>
                             <ExternalLink className="w-3 h-3 opacity-60" />
                           </a>
                         ) : (
-                          <span className="text-[11px] text-gray-400 italic">None</span>
+                          <span className="text-[11px] text-gray-400 italic">
+                            None
+                          </span>
                         )}
                       </td>
 
-                      {/* Actions */}
                       <td className="py-4 px-6 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           <button
+                            type="button"
                             onClick={() => handleEdit(company)}
-                            className="p-2 rounded-lg text-gray-400 hover:text-brand-accent hover:bg-border-subtle/50 transition-colors cursor-pointer"
+                            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-gray-400 hover:text-brand-accent hover:bg-border-subtle/50 transition-colors cursor-pointer"
                             title="Edit Company"
                           >
                             <Edit className="w-4 h-4" />
                           </button>
 
                           <button
+                            type="button"
                             onClick={() => setCompanyToDelete(company)}
-                            className="p-2 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+                            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
                             title="Delete Company"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -506,10 +572,13 @@ export default function CompaniesManagementPage() {
           ) : filteredCompanies.length === 0 ? (
             <div className="p-8 text-center text-gray-400 space-y-3">
               <Building2 className="w-8 h-8 mx-auto text-gray-300 dark:text-gray-600" />
-              <p className="text-xs font-semibold text-text-primary">No companies found</p>
+              <p className="text-xs font-semibold text-text-primary">
+                No companies found
+              </p>
               <button
+                type="button"
                 onClick={handleCreateNew}
-                className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-brand-primary text-white text-xs font-bold"
+                className="min-h-[44px] inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-brand-primary text-white text-xs font-bold cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Register Company</span>
@@ -517,33 +586,31 @@ export default function CompaniesManagementPage() {
             </div>
           ) : (
             filteredCompanies.map((company) => {
-              const monogram = (company.companyName || "C")
-                .split(" ")
-                .map((n) => n[0])
-                .join("")
-                .toUpperCase()
-                .slice(0, 2);
+              const name = safeString(company.companyName, "Client Company");
+              const monogram =
+                name
+                  .split(" ")
+                  .filter(Boolean)
+                  .map((n) => n[0])
+                  .join("")
+                  .toUpperCase()
+                  .slice(0, 2) || "CO";
 
-              const isImage =
-                company.documentUrl &&
-                (company.documentUrl.endsWith(".png") ||
-                  company.documentUrl.endsWith(".jpg") ||
-                  company.documentUrl.endsWith(".jpeg") ||
-                  company.documentUrl.endsWith(".webp") ||
-                  company.documentUrl.endsWith(".svg"));
+              const docIsImage = isImageUrl(company.documentUrl);
 
               return (
                 <div key={company.id} className="p-4 sm:p-5 space-y-3.5">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
                       <div className="relative w-12 h-12 rounded-xl bg-brand-primary text-brand-accent font-extrabold text-sm flex items-center justify-center ring-1 ring-border-subtle overflow-hidden shrink-0">
-                        {isImage && company.documentUrl ? (
+                        {docIsImage && company.documentUrl ? (
                           <Image
                             src={company.documentUrl}
-                            alt={company.companyName}
+                            alt={name}
                             fill
                             sizes="48px"
                             className="object-cover"
+                            unoptimized
                           />
                         ) : (
                           <span>{monogram}</span>
@@ -551,11 +618,13 @@ export default function CompaniesManagementPage() {
                       </div>
                       <div className="min-w-0">
                         <p className="font-bold text-text-primary text-base truncate">
-                          {company.companyName}
+                          {name}
                         </p>
-                        <p className="text-xs text-gray-400 flex items-center gap-1 mt-0.5">
-                          <User className="w-3 h-3" />
-                          <span>{company.managerName}</span>
+                        <p className="text-xs text-gray-400 flex items-center gap-1 mt-0.5 truncate">
+                          <User className="w-3 h-3 shrink-0" />
+                          <span className="truncate">
+                            {safeString(company.managerName, "Unassigned")}
+                          </span>
                         </p>
                       </div>
                     </div>
@@ -565,7 +634,7 @@ export default function CompaniesManagementPage() {
                         href={company.documentUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="p-2 rounded-lg bg-bg-app border border-border-subtle text-brand-accent"
+                        className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-bg-app border border-border-subtle text-brand-accent shrink-0"
                         title="View document"
                       >
                         <ExternalLink className="w-4 h-4" />
@@ -578,12 +647,16 @@ export default function CompaniesManagementPage() {
                       <span className="text-[10px] text-gray-400 uppercase tracking-wider block">
                         Manager Phone
                       </span>
-                      <a
-                        href={`tel:${company.managerPhone}`}
-                        className="font-mono font-semibold text-text-primary hover:text-brand-accent mt-0.5 block truncate"
-                      >
-                        {company.managerPhone}
-                      </a>
+                      {company.managerPhone ? (
+                        <a
+                          href={`tel:${company.managerPhone}`}
+                          className="font-mono font-semibold text-text-primary hover:text-brand-accent mt-0.5 block truncate"
+                        >
+                          {company.managerPhone}
+                        </a>
+                      ) : (
+                        <span className="text-gray-400 mt-0.5 block">—</span>
+                      )}
                     </div>
 
                     <div className="p-2.5 rounded-xl bg-bg-app border border-border-subtle">
@@ -591,28 +664,30 @@ export default function CompaniesManagementPage() {
                         Registered Date
                       </span>
                       <span className="font-semibold text-text-primary mt-0.5 block truncate">
-                        {company.date
-                          ? new Date(company.date).toLocaleDateString()
-                          : "—"}
+                        {safeDate(company.date)}
                       </span>
                     </div>
                   </div>
 
                   <div className="flex items-center justify-between pt-2 border-t border-border-subtle/50">
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-brand-primary text-brand-accent">
-                      {company.tierName || "Standard Client"}
+                      {company.tierName ||
+                        (company.isArchived ? "Archived" : "Standard Client")}
                     </span>
 
                     <div className="flex items-center gap-2">
                       <button
+                        type="button"
                         onClick={() => handleEdit(company)}
-                        className="px-3 py-1.5 rounded-lg border border-border-subtle text-xs font-semibold hover:bg-border-subtle/50"
+                        className="min-h-[44px] px-4 py-2 rounded-xl border border-border-subtle text-xs font-semibold hover:bg-border-subtle/50 cursor-pointer"
                       >
                         Edit
                       </button>
                       <button
+                        type="button"
                         onClick={() => setCompanyToDelete(company)}
-                        className="p-1.5 text-red-500 hover:bg-red-500/10 rounded-lg"
+                        className="min-w-[44px] min-h-[44px] flex items-center justify-center text-red-500 hover:bg-red-500/10 rounded-xl cursor-pointer"
+                        title="Delete Company"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -629,24 +704,8 @@ export default function CompaniesManagementPage() {
       <CompanyDrawer
         isOpen={isCompanyDrawerOpen}
         onClose={() => setIsCompanyDrawerOpen(false)}
-        onSuccess={() => fetchCompaniesAndMetadata()}
+        onSuccess={() => void fetchCompaniesAndMetadata(false)}
         companyToEdit={companyToEdit}
-        onRequestCreateService={() => setIsServiceDrawerOpen(true)}
-        onRequestCreateTier={() => setIsTierDrawerOpen(true)}
-      />
-
-      {/* Cross-module creation shortcut drawers */}
-      <ServiceDrawer
-        isOpen={isServiceDrawerOpen}
-        onClose={() => setIsServiceDrawerOpen(false)}
-        onSuccess={() => fetchCompaniesAndMetadata()}
-        serviceToEdit={null}
-      />
-
-      <TierDrawer
-        isOpen={isTierDrawerOpen}
-        onClose={() => setIsTierDrawerOpen(false)}
-        onSuccess={() => fetchCompaniesAndMetadata()}
       />
 
       {/* Delete Confirmation Modal */}
@@ -655,8 +714,8 @@ export default function CompaniesManagementPage() {
         onClose={() => setCompanyToDelete(null)}
         onConfirm={handleDeleteConfirm}
         title="Delete Company Record"
-        message={`Are you sure you want to delete "${companyToDelete?.companyName}"? This action permanently removes the company from the directory.`}
-        warningNote="Any production tasks, scheduled calendar events, or documents linked to this company may be permanently orphaned or affected."
+        message={`Are you sure you want to delete "${safeString(companyToDelete?.companyName, "this company")}"? This action permanently removes the company from the directory.`}
+        warningNote="Any production tasks or documents linked to this company may be affected."
         confirmText="Delete Company"
         confirmVariant="danger"
         isLoading={isDeleting}

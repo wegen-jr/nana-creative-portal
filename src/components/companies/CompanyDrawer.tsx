@@ -11,25 +11,19 @@ import {
   UploadCloud,
   X,
   FileText,
-  AlertCircle,
-  Plus,
   CheckCircle2,
-  Briefcase,
-  Layers,
 } from "lucide-react";
 import SlidingDrawer from "@/components/common/SlidingDrawer";
-import { Company, ServiceDepartment, ServiceTier } from "@/types/api.types";
+import { Company } from "@/types/api.types";
 import companyService from "@/services/companyService";
-import serviceDepartmentService from "@/services/serviceDepartmentService";
 import { useToast } from "@/contexts/ToastContext";
+import { isImageUrl } from "@/utils/apiHelpers";
 
 interface CompanyDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
   companyToEdit: Company | null;
-  onRequestCreateService?: () => void;
-  onRequestCreateTier?: () => void;
 }
 
 const ALLOWED_MIME_TYPES = [
@@ -47,23 +41,15 @@ export default function CompanyDrawer({
   onClose,
   onSuccess,
   companyToEdit,
-  onRequestCreateService,
-  onRequestCreateTier,
 }: CompanyDrawerProps) {
   const toast = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Form fields
+  // Form fields matching backend schema
   const [companyName, setCompanyName] = useState("");
   const [managerName, setManagerName] = useState("");
   const [managerPhone, setManagerPhone] = useState("");
   const [registrationDate, setRegistrationDate] = useState("");
-
-  // Relational selector states (dynamically loaded from live backend)
-  const [services, setServices] = useState<ServiceDepartment[]>([]);
-  const [selectedServiceId, setSelectedServiceId] = useState("");
-  const [selectedTierId, setSelectedTierId] = useState("");
-  const [loadingRelationalData, setLoadingRelationalData] = useState(false);
 
   // File upload state
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -76,51 +62,44 @@ export default function CompanyDrawer({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    if (isOpen) {
+    if (!isOpen) return;
+    let cancelled = false;
+
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      const today = new Date().toISOString().split("T")[0];
       if (companyToEdit) {
         setCompanyName(companyToEdit.companyName || "");
         setManagerName(companyToEdit.managerName || "");
         setManagerPhone(companyToEdit.managerPhone || "");
+        const parsedDate = companyToEdit.date
+          ? new Date(companyToEdit.date)
+          : null;
         setRegistrationDate(
-          companyToEdit.date
-            ? new Date(companyToEdit.date).toISOString().split("T")[0]
-            : new Date().toISOString().split("T")[0]
+          parsedDate && !Number.isNaN(parsedDate.getTime())
+            ? parsedDate.toISOString().split("T")[0]
+            : today
         );
         setExistingDocUrl(companyToEdit.documentUrl || null);
-        setSelectedServiceId(companyToEdit.serviceId || "");
-        setSelectedTierId(companyToEdit.tierId || "");
       } else {
         setCompanyName("");
         setManagerName("");
         setManagerPhone("");
-        setRegistrationDate(new Date().toISOString().split("T")[0]);
+        setRegistrationDate(today);
         setExistingDocUrl(null);
-        setSelectedServiceId("");
-        setSelectedTierId("");
       }
 
       setSelectedFile(null);
       setPreviewUrl(null);
       setFieldErrors({});
+    });
 
-      // Load live services and nested tiers
-      const loadRelationalServices = async () => {
-        setLoadingRelationalData(true);
-        try {
-          const liveServices = await serviceDepartmentService.getAllServices(true);
-          setServices(liveServices);
-        } catch {
-          // Handled gracefully without breaking UI
-        } finally {
-          setLoadingRelationalData(false);
-        }
-      };
-
-      loadRelationalServices();
-    }
+    return () => {
+      cancelled = true;
+    };
   }, [companyToEdit, isOpen]);
 
-  // Clean up blob object URLs to prevent memory leaks
+  // Clean up blob object URLs
   useEffect(() => {
     return () => {
       if (previewUrl && previewUrl.startsWith("blob:")) {
@@ -128,16 +107,6 @@ export default function CompanyDrawer({
       }
     };
   }, [previewUrl]);
-
-  // Derive available tiers based on selected service
-  const availableTiers: ServiceTier[] = (() => {
-    if (!selectedServiceId) {
-      // Return all tiers from all services if no service filtered
-      return services.flatMap((s) => s.tiers || s.pricingTiers || []);
-    }
-    const found = services.find((s) => s.id === selectedServiceId);
-    return found ? found.tiers || found.pricingTiers || [] : [];
-  })();
 
   const handleFileChange = (file: File | null) => {
     if (!file) {
@@ -148,14 +117,13 @@ export default function CompanyDrawer({
 
     if (!ALLOWED_MIME_TYPES.includes(file.type)) {
       toast.error(
-        "Invalid file format. Please upload PNG, JPG, WEBP, SVG, or PDF.",
-        400
+        "Invalid file format. Please upload PNG, JPG, WEBP, SVG, or PDF."
       );
       return;
     }
 
     if (file.size > MAX_FILE_SIZE_BYTES) {
-      toast.error("File exceeds safe 5MB limit. Please select a smaller file.", 400);
+      toast.error("File exceeds safe 5MB limit. Please select a smaller file.");
       return;
     }
 
@@ -164,7 +132,7 @@ export default function CompanyDrawer({
       const url = URL.createObjectURL(file);
       setPreviewUrl(url);
     } else {
-      setPreviewUrl(null); // PDF or doc
+      setPreviewUrl(null);
     }
   };
 
@@ -232,10 +200,14 @@ export default function CompanyDrawer({
 
       if (companyToEdit) {
         await companyService.updateCompany(companyToEdit.id, formData);
-        toast.success(`Company "${companyName.trim()}" updated successfully`, 200);
+        toast.success(
+          `Company "${companyName.trim()}" updated successfully`
+        );
       } else {
         await companyService.createCompany(formData);
-        toast.success(`Company "${companyName.trim()}" registered successfully`, 201);
+        toast.success(
+          `Company "${companyName.trim()}" registered successfully`
+        );
       }
 
       onSuccess();
@@ -251,13 +223,15 @@ export default function CompanyDrawer({
     <SlidingDrawer
       isOpen={isOpen}
       onClose={onClose}
-      title={companyToEdit ? "Edit Company Directory Record" : "Register New Company"}
+      title={
+        companyToEdit ? "Edit Company Directory Record" : "Register New Company"
+      }
       subtitle={
         companyToEdit
-          ? "Update organization details, management contacts, and registered document."
-          : "Register a brand client and associate service departments and deliverable tiers."
+          ? "Update organization details, management contacts, and brand logo or document."
+          : "Register a brand client with management contact details and logo or registration document."
       }
-      widthClass="w-full sm:max-w-xl lg:w-[48vw] lg:max-w-3xl"
+      widthClass="sm:max-w-xl lg:w-[48vw] lg:max-w-3xl"
     >
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Company Name */}
@@ -272,10 +246,11 @@ export default function CompanyDrawer({
               value={companyName}
               onChange={(e) => {
                 setCompanyName(e.target.value);
-                if (fieldErrors.companyName) setFieldErrors((p) => ({ ...p, companyName: "" }));
+                if (fieldErrors.companyName)
+                  setFieldErrors((p) => ({ ...p, companyName: "" }));
               }}
               placeholder="e.g. Nana Creatives, Safaricom Ethiopia"
-              className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-semibold outline-none bg-bg-app transition-all placeholder:text-gray-400 ${
+              className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-semibold text-text-primary outline-none bg-bg-app transition-all placeholder:text-gray-400 ${
                 fieldErrors.companyName
                   ? "border-red-500 focus:ring-1 focus:ring-red-500"
                   : "border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
@@ -283,9 +258,13 @@ export default function CompanyDrawer({
             />
           </div>
           {fieldErrors.companyName ? (
-            <p className="text-[11px] text-red-500 mt-1.5 font-medium">{fieldErrors.companyName}</p>
+            <p className="text-[11px] text-red-500 mt-1.5 font-medium">
+              {fieldErrors.companyName}
+            </p>
           ) : (
-            <p className="text-[11px] text-gray-400 mt-1.5">Official registered entity name.</p>
+            <p className="text-[11px] text-gray-400 mt-1.5">
+              Official registered entity name.
+            </p>
           )}
         </div>
 
@@ -302,10 +281,11 @@ export default function CompanyDrawer({
                 value={managerName}
                 onChange={(e) => {
                   setManagerName(e.target.value);
-                  if (fieldErrors.managerName) setFieldErrors((p) => ({ ...p, managerName: "" }));
+                  if (fieldErrors.managerName)
+                    setFieldErrors((p) => ({ ...p, managerName: "" }));
                 }}
                 placeholder="e.g. Nahom Ketema"
-                className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-semibold outline-none bg-bg-app transition-all placeholder:text-gray-400 ${
+                className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-semibold text-text-primary outline-none bg-bg-app transition-all placeholder:text-gray-400 ${
                   fieldErrors.managerName
                     ? "border-red-500 focus:ring-1 focus:ring-red-500"
                     : "border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
@@ -313,7 +293,9 @@ export default function CompanyDrawer({
               />
             </div>
             {fieldErrors.managerName && (
-              <p className="text-[11px] text-red-500 mt-1.5 font-medium">{fieldErrors.managerName}</p>
+              <p className="text-[11px] text-red-500 mt-1.5 font-medium">
+                {fieldErrors.managerName}
+              </p>
             )}
           </div>
 
@@ -328,10 +310,11 @@ export default function CompanyDrawer({
                 value={managerPhone}
                 onChange={(e) => {
                   setManagerPhone(e.target.value);
-                  if (fieldErrors.managerPhone) setFieldErrors((p) => ({ ...p, managerPhone: "" }));
+                  if (fieldErrors.managerPhone)
+                    setFieldErrors((p) => ({ ...p, managerPhone: "" }));
                 }}
                 placeholder="e.g. +251911223344"
-                className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-semibold outline-none bg-bg-app transition-all placeholder:text-gray-400 ${
+                className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-semibold text-text-primary outline-none bg-bg-app transition-all placeholder:text-gray-400 ${
                   fieldErrors.managerPhone
                     ? "border-red-500 focus:ring-1 focus:ring-red-500"
                     : "border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
@@ -339,7 +322,9 @@ export default function CompanyDrawer({
               />
             </div>
             {fieldErrors.managerPhone && (
-              <p className="text-[11px] text-red-500 mt-1.5 font-medium">{fieldErrors.managerPhone}</p>
+              <p className="text-[11px] text-red-500 mt-1.5 font-medium">
+                {fieldErrors.managerPhone}
+              </p>
             )}
           </div>
         </div>
@@ -355,122 +340,12 @@ export default function CompanyDrawer({
               type="date"
               value={registrationDate}
               onChange={(e) => setRegistrationDate(e.target.value)}
-              className="w-full h-11 pl-10 pr-4 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs font-semibold outline-none bg-bg-app transition-all"
+              className="w-full h-11 pl-10 pr-4 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs font-semibold text-text-primary outline-none bg-bg-app transition-all"
             />
           </div>
           <p className="text-[11px] text-gray-400 mt-1.5">
             Defaults to current date if omitted.
           </p>
-        </div>
-
-        {/* Dynamic Relational Department & Tier Association Section */}
-        <div className="p-4 rounded-2xl bg-bg-app border border-border-subtle space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Briefcase className="w-4 h-4 text-brand-accent" />
-              <span className="text-xs font-bold text-text-primary uppercase tracking-wider">
-                Service &amp; Tier Assignment
-              </span>
-            </div>
-            {loadingRelationalData && (
-              <div className="flex items-center gap-1.5 text-[11px] text-gray-400">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-accent" />
-                <span>Loading live services...</span>
-              </div>
-            )}
-          </div>
-
-          {!loadingRelationalData && services.length === 0 ? (
-            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 space-y-2">
-              <div className="flex items-start gap-2.5">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <p className="text-xs leading-relaxed">
-                  No services or pricing tiers currently exist in the database.
-                </p>
-              </div>
-              <div className="flex items-center gap-2 pt-1">
-                {onRequestCreateService && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onRequestCreateService();
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-primary text-white hover:bg-brand-accent hover:text-brand-primary text-[11px] font-bold transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>Create Service</span>
-                  </button>
-                )}
-                {onRequestCreateTier && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onRequestCreateTier();
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border-subtle bg-bg-surface text-text-primary text-[11px] font-bold hover:bg-border-subtle/50 transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>Create Tier</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Service Department Selector */}
-              <div>
-                <label className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">
-                  Assigned Department
-                </label>
-                <div className="relative">
-                  <Layers className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
-                  <select
-                    value={selectedServiceId}
-                    onChange={(e) => {
-                      setSelectedServiceId(e.target.value);
-                      setSelectedTierId(""); // Reset tier when service changes
-                    }}
-                    className="w-full h-10 pl-9 pr-6 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs font-semibold outline-none bg-bg-surface transition-all appearance-none cursor-pointer"
-                  >
-                    <option value="">All / Unassigned Department</option>
-                    {services.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.code})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Pricing Tier Selector */}
-              <div>
-                <label className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">
-                  Deliverable Tier
-                </label>
-                <div className="relative">
-                  <select
-                    value={selectedTierId}
-                    onChange={(e) => setSelectedTierId(e.target.value)}
-                    disabled={availableTiers.length === 0}
-                    className="w-full h-10 px-3 pr-6 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs font-semibold outline-none bg-bg-surface transition-all appearance-none cursor-pointer disabled:opacity-50"
-                  >
-                    <option value="">
-                      {availableTiers.length === 0
-                        ? "No tiers for selected service"
-                        : "Select deliverable tier..."}
-                    </option>
-                    {availableTiers.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} (${t.defaultRateUsd?.toFixed(2) || "0.00"})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Company Logo / Registration Document Upload */}
@@ -479,16 +354,16 @@ export default function CompanyDrawer({
             Company Logo / Registration Document
           </label>
 
-          {/* Hidden File Input */}
           <input
             ref={fileInputRef}
             type="file"
             accept=".png,.jpg,.jpeg,.webp,.svg,.pdf"
-            onChange={(e) => handleFileChange(e.target.files ? e.target.files[0] : null)}
+            onChange={(e) =>
+              handleFileChange(e.target.files ? e.target.files[0] : null)
+            }
             className="hidden"
           />
 
-          {/* Active preview (new file or existing doc) */}
           {previewUrl || existingDocUrl ? (
             <div className="relative p-4 rounded-2xl bg-bg-app border border-border-subtle flex items-center gap-4">
               {previewUrl ? (
@@ -499,9 +374,10 @@ export default function CompanyDrawer({
                     fill
                     sizes="64px"
                     className="object-contain p-1"
+                    unoptimized
                   />
                 </div>
-              ) : existingDocUrl && (existingDocUrl.endsWith(".png") || existingDocUrl.endsWith(".jpg") || existingDocUrl.endsWith(".jpeg") || existingDocUrl.endsWith(".webp") || existingDocUrl.endsWith(".svg")) ? (
+              ) : isImageUrl(existingDocUrl) && existingDocUrl ? (
                 <div className="w-16 h-16 rounded-xl overflow-hidden border border-border-subtle bg-bg-surface shrink-0 relative flex items-center justify-center">
                   <Image
                     src={existingDocUrl}
@@ -509,6 +385,7 @@ export default function CompanyDrawer({
                     fill
                     sizes="64px"
                     className="object-contain p-1"
+                    unoptimized
                   />
                 </div>
               ) : (
@@ -531,15 +408,15 @@ export default function CompanyDrawer({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="text-[11px] font-bold text-brand-primary dark:text-brand-accent hover:underline cursor-pointer"
+                    className="min-h-[36px] text-[11px] font-bold text-brand-primary dark:text-brand-accent hover:underline cursor-pointer"
                   >
-                    Replace Document
+                    Replace File
                   </button>
                   <span className="text-gray-300">|</span>
                   <button
                     type="button"
                     onClick={handleRemoveFile}
-                    className="text-[11px] font-bold text-red-500 hover:underline cursor-pointer"
+                    className="min-h-[36px] text-[11px] font-bold text-red-500 hover:underline cursor-pointer"
                   >
                     Remove
                   </button>
@@ -549,13 +426,13 @@ export default function CompanyDrawer({
               <button
                 type="button"
                 onClick={handleRemoveFile}
-                className="w-8 h-8 rounded-lg text-gray-400 hover:text-red-500 transition-colors flex items-center justify-center"
+                aria-label="Remove file"
+                className="min-w-[44px] min-h-[44px] rounded-xl text-gray-400 hover:text-red-500 transition-colors flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           ) : (
-            /* Drag and Drop Box */
             <div
               onDragOver={(e) => {
                 e.preventDefault();
@@ -574,7 +451,7 @@ export default function CompanyDrawer({
                 <UploadCloud className="w-6 h-6" />
               </div>
               <p className="text-xs font-bold text-text-primary">
-                Click to browse or drag &amp; drop document
+                Click to browse or drag &amp; drop logo or document
               </p>
               <p className="text-[11px] text-gray-400 mt-1">
                 Supported formats: PNG, JPG, WEBP, SVG, PDF (Max 5MB)

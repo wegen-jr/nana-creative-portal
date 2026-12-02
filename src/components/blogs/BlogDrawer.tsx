@@ -3,7 +3,6 @@
 import { useState, useEffect } from "react";
 import Image from "next/image";
 import {
-  Upload,
   Loader2,
   Eye,
   FileText,
@@ -15,6 +14,7 @@ import SlidingDrawer from "@/components/common/SlidingDrawer";
 import { Post } from "@/types/api.types";
 import { blogService } from "@/services/blogService";
 import { useToast } from "@/contexts/ToastContext";
+import { extractErrorMessage } from "@/utils/apiHelpers";
 
 interface BlogDrawerProps {
   isOpen: boolean;
@@ -39,24 +39,47 @@ export default function BlogDrawer({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (postToEdit) {
-      setTitle(postToEdit.title);
-      setDescription(postToEdit.description);
-      setPreviewUrl(postToEdit.signedImageUrl || postToEdit.imageUrl || null);
-      setSelectedFile(null);
-    } else {
-      setTitle("");
-      setDescription("");
-      setSelectedFile(null);
-      setPreviewUrl(null);
-    }
-    setActiveTab("edit");
-    setError(null);
+    if (!isOpen) return;
+    let cancelled = false;
+
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      if (postToEdit) {
+        setTitle(postToEdit.title || "");
+        setDescription(postToEdit.description || "");
+        setPreviewUrl(postToEdit.signedImageUrl || postToEdit.imageUrl || null);
+        setSelectedFile(null);
+      } else {
+        setTitle("");
+        setDescription("");
+        setSelectedFile(null);
+        setPreviewUrl(null);
+      }
+      setActiveTab("edit");
+      setError(null);
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [postToEdit, isOpen]);
+
+  // Revoke temporary blob preview URLs to prevent memory leaks
+  useEffect(() => {
+    return () => {
+      if (previewUrl && previewUrl.startsWith("blob:")) {
+        URL.revokeObjectURL(previewUrl);
+      }
+    };
+  }, [previewUrl]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      if (file.size > 10 * 1024 * 1024) {
+        toast.error("Cover image exceeds 10MB limit. Please choose a smaller file.");
+        return;
+      }
       setSelectedFile(file);
       setPreviewUrl(URL.createObjectURL(file));
     }
@@ -82,31 +105,21 @@ export default function BlogDrawer({
 
       if (postToEdit) {
         await blogService.updatePost(postToEdit.id, formData);
-        toast.success("Blog post updated successfully", 200);
+        toast.success("Blog post updated successfully");
       } else {
         await blogService.createPost(formData);
-        toast.success("Blog post published successfully", 201);
+        toast.success("Blog post published successfully");
       }
 
       onSuccess();
       onClose();
     } catch (err: unknown) {
-      const axiosErr = err as {
-        response?: {
-          status?: number;
-          data?: { message?: string | string[]; error?: string };
-        };
-        message?: string;
-      };
-      const statusCode = axiosErr.response?.status || 400;
-      const rawMsg =
-        axiosErr.response?.data?.message ||
-        axiosErr.response?.data?.error ||
-        axiosErr.message ||
-        "Failed to save blog post. Please verify all fields.";
-      const errorString = Array.isArray(rawMsg) ? rawMsg.join(", ") : String(rawMsg);
+      const errorString = extractErrorMessage(
+        err,
+        "Failed to save blog post. Please verify all fields."
+      );
       setError(errorString);
-      toast.error(errorString, statusCode);
+      toast.error(errorString);
     } finally {
       setIsSubmitting(false);
     }
@@ -118,7 +131,7 @@ export default function BlogDrawer({
       onClose={onClose}
       title={postToEdit ? "Edit Post" : "Create Post"}
       subtitle="Draft, edit, and publish editorial articles with featured imagery"
-      widthClass="w-full sm:max-w-xl md:max-w-2xl lg:max-w-[45vw]"
+      widthClass="sm:max-w-xl md:max-w-2xl lg:max-w-[45vw]"
     >
       <form onSubmit={handleSubmit} className="space-y-6">
         {error && (
@@ -157,8 +170,8 @@ export default function BlogDrawer({
                 className="object-cover"
                 unoptimized
               />
-              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3">
-                <label className="px-4 py-2 rounded-xl bg-white text-xs font-bold text-[#0B3B24] cursor-pointer hover:bg-brand-accent transition-colors shadow-md">
+              <div className="absolute inset-0 bg-black/50 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3">
+                <label className="min-h-[44px] px-4 py-2 rounded-xl bg-white text-xs font-bold text-[#0B3B24] cursor-pointer hover:bg-brand-accent transition-colors shadow-md flex items-center">
                   Change Photo
                   <input
                     type="file"
@@ -173,7 +186,7 @@ export default function BlogDrawer({
                     setSelectedFile(null);
                     setPreviewUrl(null);
                   }}
-                  className="p-2 rounded-xl bg-white text-red-600 hover:bg-red-50 transition-colors shadow-md cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-white text-red-600 hover:bg-red-50 transition-colors shadow-md cursor-pointer"
                   title="Remove image"
                 >
                   <X className="w-4 h-4" />
@@ -212,7 +225,7 @@ export default function BlogDrawer({
               <button
                 type="button"
                 onClick={() => setActiveTab("edit")}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                className={`min-h-[36px] flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                   activeTab === "edit"
                     ? "bg-bg-surface text-brand-accent shadow-sm"
                     : "text-gray-400 hover:text-text-primary"
@@ -224,7 +237,7 @@ export default function BlogDrawer({
               <button
                 type="button"
                 onClick={() => setActiveTab("preview")}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                className={`min-h-[36px] flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                   activeTab === "preview"
                     ? "bg-bg-surface text-brand-accent shadow-sm"
                     : "text-gray-400 hover:text-text-primary"
@@ -253,7 +266,10 @@ export default function BlogDrawer({
                 </h1>
                 {description ? (
                   description.split("\n\n").map((paragraph, idx) => (
-                    <p key={idx} className="text-sm leading-relaxed text-gray-600 dark:text-gray-300">
+                    <p
+                      key={idx}
+                      className="text-sm leading-relaxed text-gray-600 dark:text-gray-300"
+                    >
                       {paragraph}
                     </p>
                   ))
@@ -272,7 +288,7 @@ export default function BlogDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2.5 rounded-xl border border-border-subtle text-xs font-bold text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-colors cursor-pointer"
+            className="min-h-[44px] px-5 py-2.5 rounded-xl border border-border-subtle text-xs font-bold text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-colors cursor-pointer"
           >
             Cancel
           </button>
@@ -280,7 +296,7 @@ export default function BlogDrawer({
           <button
             type="submit"
             disabled={isSubmitting}
-            className="px-6 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary font-bold text-xs tracking-wide shadow-md hover:shadow-lg transition-all duration-300 flex items-center gap-2 cursor-pointer disabled:opacity-75"
+            className="min-h-[44px] px-6 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary font-bold text-xs tracking-wide shadow-md hover:shadow-lg transition-all duration-300 flex items-center gap-2 cursor-pointer disabled:opacity-75"
           >
             {isSubmitting ? (
               <>

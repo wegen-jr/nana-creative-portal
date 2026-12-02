@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   Plus,
   Search,
@@ -16,16 +16,16 @@ import {
   Calendar,
   DollarSign,
   Trash2,
-  ExternalLink,
+  Edit,
   Layers,
   ChevronRight,
+  AlertCircle,
 } from "lucide-react";
 import {
   Company,
   ServiceDepartment,
   ServiceTier,
   Task,
-  TaskStatus,
   UserResponseDto,
 } from "@/types/api.types";
 import taskService from "@/services/taskService";
@@ -39,17 +39,27 @@ import TaskSubmissionDrawer from "@/components/tasks/TaskSubmissionDrawer";
 import ConfirmationModal from "@/components/common/ConfirmationModal";
 import CompanyDrawer from "@/components/companies/CompanyDrawer";
 import ServiceDrawer from "@/components/services/ServiceDrawer";
+import {
+  extractErrorMessage,
+  safeNumber,
+  safeString,
+  settledValue,
+} from "@/utils/apiHelpers";
 
 export default function TasksManagementPage() {
   const toast = useToast();
+  const mountedRef = useRef(true);
 
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Relational Lookup Maps to guarantee zero raw UUIDs displayed
+  // Relational Lookup Maps
   const [companiesMap, setCompaniesMap] = useState<Record<string, Company>>({});
-  const [servicesMap, setServicesMap] = useState<Record<string, ServiceDepartment>>({});
+  const [servicesMap, setServicesMap] = useState<
+    Record<string, ServiceDepartment>
+  >({});
   const [tiersMap, setTiersMap] = useState<Record<string, ServiceTier>>({});
   const [usersMap, setUsersMap] = useState<Record<string, UserResponseDto>>({});
 
@@ -62,7 +72,9 @@ export default function TasksManagementPage() {
 
   // Drawer states
   const [isTaskDrawerOpen, setIsTaskDrawerOpen] = useState(false);
-  const [selectedTaskForReview, setSelectedTaskForReview] = useState<Task | null>(null);
+  const [taskToEdit, setTaskToEdit] = useState<Task | null>(null);
+  const [selectedTaskForReview, setSelectedTaskForReview] =
+    useState<Task | null>(null);
   const [isCompanyDrawerOpen, setIsCompanyDrawerOpen] = useState(false);
   const [isServiceDrawerOpen, setIsServiceDrawerOpen] = useState(false);
 
@@ -70,61 +82,116 @@ export default function TasksManagementPage() {
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const fetchTasksAndLookups = useCallback(async () => {
-    try {
-      const [tasksData, companiesData, servicesData, usersData] =
-        await Promise.all([
-          taskService.getAllTasks().catch(() => []),
-          companyService.getAllCompanies().catch(() => []),
-          serviceDepartmentService.getAllServices(true).catch(() => []),
-          userService.getAllUsers().catch(() => []),
-        ]);
+  const fetchTasksAndLookups = useCallback(
+    async (showRefreshToast = false) => {
+      setLoadError(null);
 
-      setTasks(tasksData);
+      const results = await Promise.allSettled([
+        taskService.getAllTasks(),
+        companyService.getAllCompanies(),
+        serviceDepartmentService.getAllServices(true),
+        userService.getAllUsers(),
+      ]);
 
-      // Build instant relational lookup maps
+      if (!mountedRef.current) return;
+
+      const tasksResult = results[0];
+      if (tasksResult.status === "rejected") {
+        const msg = extractErrorMessage(
+          tasksResult.reason,
+          "Failed to load scheduled tasks. Please retry."
+        );
+        setLoadError(msg);
+        toast.error(msg);
+      } else if (showRefreshToast) {
+        toast.success("Tasks list updated");
+      }
+
+      const tasksData = settledValue(tasksResult, []);
+      const companiesData = settledValue(results[1], []);
+      const servicesData = settledValue(results[2], []);
+      const usersData = settledValue(results[3], []);
+
+      setTasks(Array.isArray(tasksData) ? tasksData : []);
+
       const cMap: Record<string, Company> = {};
-      companiesData.forEach((c) => (cMap[c.id] = c));
+      if (Array.isArray(companiesData)) {
+        companiesData.forEach((c) => {
+          if (c?.id) cMap[c.id] = c;
+        });
+      }
       setCompaniesMap(cMap);
 
       const sMap: Record<string, ServiceDepartment> = {};
       const tMap: Record<string, ServiceTier> = {};
-      servicesData.forEach((s) => {
-        sMap[s.id] = s;
-        const tiers = s.tiers || s.pricingTiers || [];
-        tiers.forEach((t) => (tMap[t.id] = t));
-      });
+      if (Array.isArray(servicesData)) {
+        servicesData.forEach((s) => {
+          if (!s?.id) return;
+          sMap[s.id] = s;
+          const tiers = Array.isArray(s.tiers)
+            ? s.tiers
+            : Array.isArray(s.pricingTiers)
+            ? s.pricingTiers
+            : [];
+          tiers.forEach((t) => {
+            if (t?.id) tMap[t.id] = t;
+          });
+        });
+      }
       setServicesMap(sMap);
       setTiersMap(tMap);
 
       const uMap: Record<string, UserResponseDto> = {};
-      usersData.forEach((u) => (uMap[u.id] = u));
+      if (Array.isArray(usersData)) {
+        usersData.forEach((u) => {
+          if (u?.id) uMap[u.id] = u;
+        });
+      }
       setUsersMap(uMap);
-    } catch (err: unknown) {
-      toast.handleApiError(err);
-    } finally {
+
       setLoading(false);
       setIsRefreshing(false);
-    }
-  }, [toast]);
+    },
+    [toast]
+  );
 
   useEffect(() => {
-    fetchTasksAndLookups();
+    mountedRef.current = true;
+    void Promise.resolve().then(() => {
+      if (mountedRef.current) {
+        void fetchTasksAndLookups(false);
+      }
+    });
+    return () => {
+      mountedRef.current = false;
+    };
   }, [fetchTasksAndLookups]);
 
   const handleRefresh = () => {
     setIsRefreshing(true);
-    fetchTasksAndLookups();
+    void fetchTasksAndLookups(true);
+  };
+
+  const handleOpenCreate = () => {
+    setTaskToEdit(null);
+    setIsTaskDrawerOpen(true);
+  };
+
+  const handleOpenEdit = (task: Task) => {
+    setTaskToEdit(task);
+    setIsTaskDrawerOpen(true);
   };
 
   const handleToggleUrgent = async (task: Task) => {
+    const nextUrgent = !task.isUrgent;
     try {
-      await taskService.toggleUrgent(task.id);
+      await taskService.toggleUrgent(task.id, nextUrgent);
       toast.success(
-        `Task "${task.title}" urgent flag ${task.isUrgent ? "removed" : "enabled"}`,
-        200
+        `Task "${safeString(task.title, "Task")}" urgent flag ${
+          nextUrgent ? "enabled" : "removed"
+        }`
       );
-      fetchTasksAndLookups();
+      void fetchTasksAndLookups(false);
     } catch (err: unknown) {
       toast.handleApiError(err);
     }
@@ -135,9 +202,9 @@ export default function TasksManagementPage() {
     setIsDeleting(true);
     try {
       await taskService.deleteTask(taskToDelete.id);
-      toast.success(`Task "${taskToDelete.title}" deleted`, 200);
+      toast.success(`Task "${safeString(taskToDelete.title, "Task")}" deleted`);
       setTaskToDelete(null);
-      fetchTasksAndLookups();
+      void fetchTasksAndLookups(false);
     } catch (err: unknown) {
       toast.handleApiError(err);
     } finally {
@@ -145,51 +212,78 @@ export default function TasksManagementPage() {
     }
   };
 
-  // Human-readable resolution helper
-  const resolveNames = (t: Task) => {
-    const comp = t.company || companiesMap[t.companyId];
-    const serv = t.service || servicesMap[t.serviceId];
-    const tier = t.tier || tiersMap[t.tierId];
-    const user = t.assignedTo || usersMap[t.assignedToId];
+  const resolveNames = useCallback(
+    (t: Task) => {
+      const comp =
+        t?.company || (t?.companyId ? companiesMap[t.companyId] : undefined);
+      const serv =
+        t?.service || (t?.serviceId ? servicesMap[t.serviceId] : undefined);
+      const tier = t?.tier || (t?.tierId ? tiersMap[t.tierId] : undefined);
+      const user =
+        t?.assignedTo ||
+        (t?.assignedToId ? usersMap[t.assignedToId] : undefined);
 
-    return {
-      companyName: comp?.companyName || "Client Account",
-      serviceName: serv?.name || "Production Service",
-      tierName: tier?.name || "Standard Deliverable",
-      rateUsd: t.rateLockedUsd ?? tier?.defaultRateUsd ?? 0,
-      assigneeName: user?.name || "Assigned Creator",
-    };
-  };
+      return {
+        companyName: safeString(comp?.companyName, "Client Account"),
+        serviceName: safeString(serv?.name, "Production Service"),
+        tierName: safeString(tier?.name, "Standard Deliverable"),
+        rateUsd: safeNumber(
+          t?.rateLockedUsd ?? t?.defaultRateUsd ?? tier?.defaultRateUsd,
+          0
+        ),
+        assigneeName: safeString(user?.name, "Unassigned"),
+      };
+    },
+    [companiesMap, servicesMap, tiersMap, usersMap]
+  );
 
-  // Filter tasks
-  const filteredTasks = tasks.filter((t) => {
-    const q = searchTerm.toLowerCase();
-    const resolved = resolveNames(t);
-    const matchesSearch =
-      t.title.toLowerCase().includes(q) ||
-      resolved.companyName.toLowerCase().includes(q) ||
-      resolved.assigneeName.toLowerCase().includes(q) ||
-      resolved.serviceName.toLowerCase().includes(q);
+  const filteredTasks = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return tasks.filter((t) => {
+      if (!t) return false;
+      const resolved = resolveNames(t);
+      const title = safeString(t.title).toLowerCase();
 
-    const matchesStatus = statusFilter === "ALL" || t.status === statusFilter;
-    const matchesCompany = companyFilter === "ALL" || t.companyId === companyFilter;
-    const matchesStaff = staffFilter === "ALL" || t.assignedToId === staffFilter;
-    const matchesUrgent = !urgentOnly || t.isUrgent === true;
+      const matchesSearch =
+        !q ||
+        title.includes(q) ||
+        resolved.companyName.toLowerCase().includes(q) ||
+        resolved.assigneeName.toLowerCase().includes(q) ||
+        resolved.serviceName.toLowerCase().includes(q);
 
-    return (
-      matchesSearch &&
-      matchesStatus &&
-      matchesCompany &&
-      matchesStaff &&
-      matchesUrgent
-    );
-  });
+      const matchesStatus =
+        statusFilter === "ALL" || t.status === statusFilter;
+      const matchesCompany =
+        companyFilter === "ALL" || t.companyId === companyFilter;
+      const matchesStaff =
+        staffFilter === "ALL" || t.assignedToId === staffFilter;
+      const matchesUrgent = !urgentOnly || t.isUrgent === true;
+
+      return (
+        matchesSearch &&
+        matchesStatus &&
+        matchesCompany &&
+        matchesStaff &&
+        matchesUrgent
+      );
+    });
+  }, [
+    tasks,
+    searchTerm,
+    statusFilter,
+    companyFilter,
+    staffFilter,
+    urgentOnly,
+    resolveNames,
+  ]);
 
   // Metrics
   const totalCount = tasks.length;
-  const readyForReview = tasks.filter((t) => t.status === "SUBMITTED").length;
-  const revisionCount = tasks.filter((t) => t.status === "REVISION").length;
-  const approvedPayrollCount = tasks.filter((t) => t.status === "APPROVED").length;
+  const readyForReview = tasks.filter((t) => t?.status === "SUBMITTED").length;
+  const revisionCount = tasks.filter((t) => t?.status === "REVISION").length;
+  const approvedPayrollCount = tasks.filter(
+    (t) => t?.status === "APPROVED"
+  ).length;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -212,6 +306,7 @@ export default function TasksManagementPage() {
 
         <div className="flex items-center gap-3">
           <button
+            type="button"
             onClick={handleRefresh}
             disabled={isRefreshing}
             className="p-3 rounded-xl border border-border-subtle text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-colors flex items-center gap-2 text-xs font-bold cursor-pointer disabled:opacity-50 min-h-[44px]"
@@ -224,7 +319,8 @@ export default function TasksManagementPage() {
           </button>
 
           <button
-            onClick={() => setIsTaskDrawerOpen(true)}
+            type="button"
+            onClick={handleOpenCreate}
             className="px-5 py-3 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary font-bold text-xs tracking-wide shadow-md hover:shadow-lg transition-all duration-300 flex items-center gap-2 cursor-pointer hover:-translate-y-0.5 min-h-[44px]"
           >
             <Plus className="w-4 h-4" />
@@ -232,6 +328,23 @@ export default function TasksManagementPage() {
           </button>
         </div>
       </div>
+
+      {/* Non-blocking Error Banner */}
+      {loadError && (
+        <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 text-xs text-red-600 dark:text-red-400">
+            <AlertCircle className="w-5 h-5 shrink-0" />
+            <span className="font-medium">{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleRefresh}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-brand-primary text-white text-xs font-bold cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Metrics Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -247,7 +360,9 @@ export default function TasksManagementPage() {
                 <AnimatedCounter value={totalCount} />
               )}
             </div>
-            <p className="text-[11px] text-gray-400 mt-0.5">Pipeline deliverables</p>
+            <p className="text-[11px] text-gray-400 mt-0.5">
+              Pipeline deliverables
+            </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-brand-primary/10 text-brand-primary dark:text-brand-accent flex items-center justify-center">
             <CheckSquare className="w-5 h-5 text-brand-accent" />
@@ -266,7 +381,9 @@ export default function TasksManagementPage() {
                 <AnimatedCounter value={readyForReview} />
               )}
             </div>
-            <p className="text-[11px] text-gray-400 mt-0.5">Submitted deliverables</p>
+            <p className="text-[11px] text-gray-400 mt-0.5">
+              Submitted deliverables
+            </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center">
             <Clock className="w-5 h-5" />
@@ -285,7 +402,9 @@ export default function TasksManagementPage() {
                 <AnimatedCounter value={revisionCount} />
               )}
             </div>
-            <p className="text-[11px] text-gray-400 mt-0.5">Feedback requested</p>
+            <p className="text-[11px] text-gray-400 mt-0.5">
+              Feedback requested
+            </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center">
             <RotateCcw className="w-5 h-5" />
@@ -304,7 +423,9 @@ export default function TasksManagementPage() {
                 <AnimatedCounter value={approvedPayrollCount} />
               )}
             </div>
-            <p className="text-[11px] text-gray-400 mt-0.5">Locked for 10th cycle</p>
+            <p className="text-[11px] text-gray-400 mt-0.5">
+              Locked for 10th cycle
+            </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-[#0B3B24] text-[#8CC63F] flex items-center justify-center">
             <CheckCircle2 className="w-5 h-5" />
@@ -314,7 +435,6 @@ export default function TasksManagementPage() {
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 bg-bg-surface rounded-2xl border border-border-subtle p-4 shadow-sm transition-colors">
-        {/* Search */}
         <div className="relative w-full lg:w-72">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
@@ -328,50 +448,84 @@ export default function TasksManagementPage() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Status Filter */}
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs">
-            <Filter className="w-3.5 h-3.5 text-gray-400 ml-2" />
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs min-h-[44px]">
+            <Filter className="w-3.5 h-3.5 text-gray-400 ml-2 shrink-0" />
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-transparent text-xs font-semibold text-text-primary outline-none py-1 px-2 cursor-pointer"
+              className="bg-transparent text-xs font-semibold text-text-primary outline-none py-1.5 px-2 cursor-pointer"
             >
-              <option value="ALL">All Statuses</option>
-              <option value="PENDING">Pending</option>
-              <option value="SUBMITTED">Ready for Review</option>
-              <option value="REVISION">In Revision</option>
-              <option value="APPROVED">Approved (Locked)</option>
+              <option value="ALL" className="bg-bg-surface text-text-primary">
+                All Statuses
+              </option>
+              <option
+                value="PENDING"
+                className="bg-bg-surface text-text-primary"
+              >
+                Pending
+              </option>
+              <option
+                value="SUBMITTED"
+                className="bg-bg-surface text-text-primary"
+              >
+                Ready for Review
+              </option>
+              <option
+                value="REVISION"
+                className="bg-bg-surface text-text-primary"
+              >
+                In Revision
+              </option>
+              <option
+                value="APPROVED"
+                className="bg-bg-surface text-text-primary"
+              >
+                Approved (Locked)
+              </option>
             </select>
           </div>
 
           {/* Client Company Filter */}
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs">
-            <Building2 className="w-3.5 h-3.5 text-gray-400 ml-2" />
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs min-h-[44px]">
+            <Building2 className="w-3.5 h-3.5 text-gray-400 ml-2 shrink-0" />
             <select
               value={companyFilter}
               onChange={(e) => setCompanyFilter(e.target.value)}
-              className="bg-transparent text-xs font-semibold text-text-primary outline-none py-1 px-2 cursor-pointer max-w-[150px] truncate"
+              className="bg-transparent text-xs font-semibold text-text-primary outline-none py-1.5 px-2 cursor-pointer max-w-[160px] truncate"
             >
-              <option value="ALL">All Clients</option>
+              <option value="ALL" className="bg-bg-surface text-text-primary">
+                All Clients
+              </option>
               {Object.values(companiesMap).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.companyName}
+                <option
+                  key={c.id}
+                  value={c.id}
+                  className="bg-bg-surface text-text-primary"
+                >
+                  {safeString(c.companyName, "Client")}
                 </option>
               ))}
             </select>
           </div>
 
           {/* Staff Member Filter */}
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs">
-            <User className="w-3.5 h-3.5 text-gray-400 ml-2" />
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs min-h-[44px]">
+            <User className="w-3.5 h-3.5 text-gray-400 ml-2 shrink-0" />
             <select
               value={staffFilter}
               onChange={(e) => setStaffFilter(e.target.value)}
-              className="bg-transparent text-xs font-semibold text-text-primary outline-none py-1 px-2 cursor-pointer max-w-[150px] truncate"
+              className="bg-transparent text-xs font-semibold text-text-primary outline-none py-1.5 px-2 cursor-pointer max-w-[160px] truncate"
             >
-              <option value="ALL">All Staff</option>
+              <option value="ALL" className="bg-bg-surface text-text-primary">
+                All Staff
+              </option>
               {Object.values(usersMap).map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name}
+                <option
+                  key={u.id}
+                  value={u.id}
+                  className="bg-bg-surface text-text-primary"
+                >
+                  {safeString(u.name, u.email || "Team Member")}
                 </option>
               ))}
             </select>
@@ -379,8 +533,9 @@ export default function TasksManagementPage() {
 
           {/* Urgent Toggle Button */}
           <button
+            type="button"
             onClick={() => setUrgentOnly(!urgentOnly)}
-            className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border ${
+            className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border ${
               urgentOnly
                 ? "bg-red-500/10 text-red-500 border-red-500/30"
                 : "border-border-subtle text-gray-500 hover:text-text-primary bg-bg-app"
@@ -392,7 +547,7 @@ export default function TasksManagementPage() {
         </div>
       </div>
 
-      {/* Spacious Desktop Table / Mobile Cards */}
+      {/* Desktop Table / Mobile & Tablet Cards */}
       <div className="bg-bg-surface rounded-2xl border border-border-subtle shadow-sm overflow-hidden transition-colors">
         {/* Desktop Data Table */}
         <div className="hidden lg:block overflow-x-auto">
@@ -414,7 +569,9 @@ export default function TasksManagementPage() {
                   <td colSpan={7} className="py-16 text-center text-gray-400">
                     <div className="flex items-center justify-center gap-2">
                       <RefreshCw className="w-4 h-4 animate-spin text-brand-accent" />
-                      <span>Loading live tasks and calendar assignments...</span>
+                      <span>
+                        Loading live tasks and calendar assignments...
+                      </span>
                     </div>
                   </td>
                 </tr>
@@ -436,8 +593,9 @@ export default function TasksManagementPage() {
                           : "Schedule a task onto the calendar to assign creators and lock in payout rates."}
                       </p>
                       <button
-                        onClick={() => setIsTaskDrawerOpen(true)}
-                        className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-primary text-white hover:bg-brand-accent hover:text-brand-primary font-bold text-xs transition-colors cursor-pointer"
+                        type="button"
+                        onClick={handleOpenCreate}
+                        className="mt-2 min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-primary text-white hover:bg-brand-accent hover:text-brand-primary font-bold text-xs transition-colors cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>Schedule Task</span>
@@ -448,6 +606,7 @@ export default function TasksManagementPage() {
               ) : (
                 filteredTasks.map((task) => {
                   const resolved = resolveNames(task);
+                  const status = task.status || "PENDING";
 
                   return (
                     <tr
@@ -462,25 +621,31 @@ export default function TasksManagementPage() {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleToggleUrgent(task);
+                              void handleToggleUrgent(task);
                             }}
-                            className={`p-1.5 rounded-lg transition-colors ${
+                            className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
                               task.isUrgent
                                 ? "bg-red-500/10 text-red-500"
                                 : "text-gray-300 hover:text-gray-500"
                             }`}
-                            title={task.isUrgent ? "Urgent task" : "Mark as urgent"}
+                            title={
+                              task.isUrgent
+                                ? "Remove urgent priority"
+                                : "Mark as urgent"
+                            }
                           >
                             <AlertTriangle className="w-4 h-4" />
                           </button>
 
                           <div className="min-w-0 max-w-xs">
                             <p className="font-bold text-text-primary group-hover:text-brand-accent transition-colors truncate text-sm">
-                              {task.title}
+                              {safeString(task.title, "Untitled Task")}
                             </p>
                             <p className="text-[11px] text-gray-400 truncate flex items-center gap-1 mt-0.5">
-                              <Layers className="w-3 h-3 text-gray-400" />
-                              <span>{resolved.serviceName} • {resolved.tierName}</span>
+                              <Layers className="w-3 h-3 text-gray-400 shrink-0" />
+                              <span className="truncate">
+                                {resolved.serviceName} • {resolved.tierName}
+                              </span>
                             </p>
                           </div>
                         </div>
@@ -507,9 +672,9 @@ export default function TasksManagementPage() {
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-1.5 font-mono text-xs text-text-primary font-bold">
                             <Calendar className="w-3.5 h-3.5 text-brand-accent" />
-                            <span>{task.postingDate}</span>
+                            <span>{task.postingDate || "—"}</span>
                             <span className="text-[11px] font-normal text-gray-400">
-                              {task.postingTime}
+                              {task.postingTime || ""}
                             </span>
                           </div>
                           <p className="text-[10px] text-gray-400 font-sans">
@@ -522,31 +687,31 @@ export default function TasksManagementPage() {
                       <td className="py-4 px-6 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono font-bold text-xs">
                           <DollarSign className="w-3.5 h-3.5" />
-                          <span>{Number(resolved.rateUsd).toFixed(2)}</span>
+                          <span>{resolved.rateUsd.toFixed(2)}</span>
                         </span>
                       </td>
 
                       {/* Status */}
                       <td className="py-4 px-6 whitespace-nowrap">
-                        {task.status === "APPROVED" && (
+                        {status === "APPROVED" && (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#0B3B24] text-[#8CC63F]">
                             <CheckCircle2 className="w-3 h-3" />
                             APPROVED
                           </span>
                         )}
-                        {task.status === "SUBMITTED" && (
+                        {status === "SUBMITTED" && (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-500/10 text-blue-500 border border-blue-500/20">
                             <Clock className="w-3 h-3" />
                             SUBMITTED
                           </span>
                         )}
-                        {task.status === "REVISION" && (
+                        {status === "REVISION" && (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/10 text-amber-500 border border-amber-500/20">
                             <RotateCcw className="w-3 h-3" />
                             REVISION
                           </span>
                         )}
-                        {task.status === "PENDING" && (
+                        {status === "PENDING" && (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-bg-app border border-border-subtle text-gray-500">
                             PENDING
                           </span>
@@ -560,21 +725,33 @@ export default function TasksManagementPage() {
                           onClick={(e) => e.stopPropagation()}
                         >
                           <button
+                            type="button"
                             onClick={() => setSelectedTaskForReview(task)}
-                            className="px-3 py-1.5 rounded-lg bg-bg-app border border-border-subtle hover:border-brand-accent/50 text-xs font-semibold text-text-primary hover:text-brand-accent transition-colors flex items-center gap-1"
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-bg-app border border-border-subtle hover:border-brand-accent/50 text-xs font-semibold text-text-primary hover:text-brand-accent transition-colors flex items-center gap-1 cursor-pointer"
                           >
                             <span>Review</span>
                             <ChevronRight className="w-3.5 h-3.5" />
                           </button>
 
-                          {task.status !== "APPROVED" && (
-                            <button
-                              onClick={() => setTaskToDelete(task)}
-                              className="p-2 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-500/10 transition-colors"
-                              title="Delete task"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                          {status !== "APPROVED" && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(task)}
+                                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-gray-400 hover:text-brand-accent hover:bg-border-subtle/50 transition-colors cursor-pointer"
+                                title="Edit task"
+                              >
+                                <Edit className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setTaskToDelete(task)}
+                                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+                                title="Delete task"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </>
                           )}
                         </div>
                       </td>
@@ -586,7 +763,7 @@ export default function TasksManagementPage() {
           </table>
         </div>
 
-        {/* Mobile Stacked Card View */}
+        {/* Mobile & Tablet Stacked Card View */}
         <div className="lg:hidden divide-y divide-border-subtle">
           {loading ? (
             <div className="p-8 text-center text-gray-400">
@@ -596,10 +773,13 @@ export default function TasksManagementPage() {
           ) : filteredTasks.length === 0 ? (
             <div className="p-8 text-center text-gray-400 space-y-3">
               <CheckSquare className="w-8 h-8 mx-auto text-gray-300 dark:text-gray-600" />
-              <p className="text-xs font-semibold text-text-primary">No tasks found</p>
+              <p className="text-xs font-semibold text-text-primary">
+                No tasks found
+              </p>
               <button
-                onClick={() => setIsTaskDrawerOpen(true)}
-                className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-brand-primary text-white text-xs font-bold"
+                type="button"
+                onClick={handleOpenCreate}
+                className="min-h-[44px] inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-brand-primary text-white text-xs font-bold cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Schedule Task</span>
@@ -608,6 +788,7 @@ export default function TasksManagementPage() {
           ) : (
             filteredTasks.map((task) => {
               const resolved = resolveNames(task);
+              const status = task.status || "PENDING";
 
               return (
                 <div
@@ -617,7 +798,7 @@ export default function TasksManagementPage() {
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 mb-1">
+                      <div className="flex items-center gap-2 mb-1 flex-wrap">
                         {task.isUrgent && (
                           <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-500/10 text-red-500 border border-red-500/20">
                             URGENT
@@ -628,49 +809,72 @@ export default function TasksManagementPage() {
                         </span>
                       </div>
                       <h3 className="font-bold text-text-primary text-base truncate">
-                        {task.title}
+                        {safeString(task.title, "Untitled Task")}
                       </h3>
                       <p className="text-xs text-gray-400 flex items-center gap-1 mt-0.5">
-                        <User className="w-3 h-3" />
-                        <span>{resolved.assigneeName}</span>
+                        <User className="w-3 h-3 shrink-0" />
+                        <span className="truncate">{resolved.assigneeName}</span>
                       </p>
                     </div>
 
                     <div className="text-right shrink-0">
-                      <div className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-lg inline-block">
-                        ${Number(resolved.rateUsd).toFixed(2)}
+                      <div className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg inline-block">
+                        ${resolved.rateUsd.toFixed(2)}
                       </div>
                       <p className="text-[10px] text-gray-400 font-mono mt-1">
-                        {task.postingDate}
+                        {task.postingDate || "—"}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-2 border-t border-border-subtle/50">
+                  <div className="flex items-center justify-between pt-2 border-t border-border-subtle/50 gap-2">
                     <span
-                      className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                        task.status === "APPROVED"
+                      className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
+                        status === "APPROVED"
                           ? "bg-[#0B3B24] text-[#8CC63F]"
-                          : task.status === "SUBMITTED"
+                          : status === "SUBMITTED"
                           ? "bg-blue-500/10 text-blue-500"
-                          : task.status === "REVISION"
+                          : status === "REVISION"
                           ? "bg-amber-500/10 text-amber-500"
                           : "bg-bg-app border border-border-subtle text-gray-400"
                       }`}
                     >
-                      {task.status}
+                      {status}
                     </span>
 
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedTaskForReview(task);
-                      }}
-                      className="text-xs font-bold text-brand-accent flex items-center gap-1"
+                    <div
+                      className="flex items-center gap-1"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      <span>Review Details</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
+                      {status !== "APPROVED" && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(task)}
+                            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-gray-400 hover:text-brand-accent"
+                            title="Edit task"
+                          >
+                            <Edit className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setTaskToDelete(task)}
+                            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-gray-400 hover:text-red-500"
+                            title="Delete task"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTaskForReview(task)}
+                        className="min-h-[44px] px-3 text-xs font-bold text-brand-accent flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>Review</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -679,11 +883,15 @@ export default function TasksManagementPage() {
         </div>
       </div>
 
-      {/* Schedule Task Drawer */}
+      {/* Schedule / Edit Task Drawer */}
       <TaskDrawer
         isOpen={isTaskDrawerOpen}
-        onClose={() => setIsTaskDrawerOpen(false)}
-        onSuccess={() => fetchTasksAndLookups()}
+        onClose={() => {
+          setIsTaskDrawerOpen(false);
+          setTaskToEdit(null);
+        }}
+        taskToEdit={taskToEdit}
+        onSuccess={() => void fetchTasksAndLookups(false)}
         onRequestCreateCompany={() => setIsCompanyDrawerOpen(true)}
         onRequestCreateService={() => setIsServiceDrawerOpen(true)}
       />
@@ -693,7 +901,7 @@ export default function TasksManagementPage() {
         isOpen={!!selectedTaskForReview}
         onClose={() => setSelectedTaskForReview(null)}
         task={selectedTaskForReview}
-        onSuccess={() => fetchTasksAndLookups()}
+        onSuccess={() => void fetchTasksAndLookups(false)}
         resolvedNames={
           selectedTaskForReview ? resolveNames(selectedTaskForReview) : undefined
         }
@@ -703,14 +911,14 @@ export default function TasksManagementPage() {
       <CompanyDrawer
         isOpen={isCompanyDrawerOpen}
         onClose={() => setIsCompanyDrawerOpen(false)}
-        onSuccess={() => fetchTasksAndLookups()}
+        onSuccess={() => void fetchTasksAndLookups(false)}
         companyToEdit={null}
       />
 
       <ServiceDrawer
         isOpen={isServiceDrawerOpen}
         onClose={() => setIsServiceDrawerOpen(false)}
-        onSuccess={() => fetchTasksAndLookups()}
+        onSuccess={() => void fetchTasksAndLookups(false)}
         serviceToEdit={null}
       />
 
@@ -720,7 +928,7 @@ export default function TasksManagementPage() {
         onClose={() => setTaskToDelete(null)}
         onConfirm={handleDeleteConfirm}
         title="Delete Task Assignment"
-        message={`Are you sure you want to delete task "${taskToDelete?.title}"? This permanently cancels the scheduled task.`}
+        message={`Are you sure you want to delete task "${safeString(taskToDelete?.title, "this task")}"? This permanently cancels the scheduled task.`}
         warningNote="Only unapproved tasks can be deleted. This action cannot be reversed."
         confirmText="Delete Task"
         confirmVariant="danger"

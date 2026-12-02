@@ -20,6 +20,7 @@ import SlidingDrawer from "@/components/common/SlidingDrawer";
 import { ContactRequest, ContactStatus } from "@/types/api.types";
 import { contactService } from "@/services/contactService";
 import { useToast } from "@/contexts/ToastContext";
+import { safeDate, safeString } from "@/utils/apiHelpers";
 
 interface ContactDrawerProps {
   isOpen: boolean;
@@ -45,61 +46,68 @@ export default function ContactDrawer({
 
   if (!contact) return null;
 
+  const contactName = safeString(contact.name, "Client Inquiry");
+  const contactCompany = safeString(contact.companyName, "Independent Client");
+  const contactPhone = safeString(contact.phone, "—");
+  const contactServiceLabel = safeString(contact.service, "General Inquiry");
+  const contactMessage = safeString(contact.message, "No additional details provided.");
+
   // Extract email if present on contact or inside message text
   const directEmail = contact.email;
-  const messageEmailMatch = contact.message?.match(
+  const messageEmailMatch = contactMessage.match(
     /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/
   );
-  const detectedEmail = directEmail || (messageEmailMatch ? messageEmailMatch[0] : null);
+  const detectedEmail =
+    directEmail || (messageEmailMatch ? messageEmailMatch[0] : null);
 
   // Status computation
   const currentStatus: ContactStatus =
     statusMap[contact.id] || contact.status || "pending";
 
-  const initials = contact.name
-    ? contact.name
-        .split(" ")
-        .map((n) => n[0])
-        .join("")
-        .toUpperCase()
-        .slice(0, 2)
-    : "CL";
+  const initials = contactName
+    .split(" ")
+    .filter(Boolean)
+    .map((n) => n[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2) || "CL";
 
-  const formattedDate = contact.createdAt
-    ? new Date(contact.createdAt).toLocaleDateString(undefined, {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-      })
-    : "Recent";
+  const formattedDate = safeDate(contact.createdAt, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  }, "Recent");
 
-  const formattedTime = contact.createdAt
-    ? new Date(contact.createdAt).toLocaleTimeString(undefined, {
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : "";
+  const formattedTime = (() => {
+    if (!contact.createdAt) return "";
+    const d = new Date(contact.createdAt);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleTimeString(undefined, {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  })();
 
   const handleCopy = async (text: string, label: string, fieldKey: string) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedField(fieldKey);
-      toast.success(`${label} copied to clipboard`, 200);
+      toast.success(`${label} copied to clipboard`);
       setTimeout(() => setCopiedField(null), 2000);
     } catch {
-      toast.error("Failed to copy to clipboard", 400);
+      toast.error("Failed to copy to clipboard");
     }
   };
 
   const handleCopySummary = async () => {
     const summary = [
-      `Client: ${contact.name}`,
-      `Company: ${contact.companyName}`,
-      `Service Requested: ${contact.service}`,
-      `Phone: ${contact.phone}`,
+      `Client: ${contactName}`,
+      `Company: ${contactCompany}`,
+      `Service Requested: ${contactServiceLabel}`,
+      `Phone: ${contactPhone}`,
       detectedEmail ? `Email: ${detectedEmail}` : null,
       `Submitted: ${formattedDate} ${formattedTime}`,
-      `\nProject Details:\n${contact.message}`,
+      `\nProject Details:\n${contactMessage}`,
     ]
       .filter(Boolean)
       .join("\n");
@@ -107,10 +115,10 @@ export default function ContactDrawer({
     try {
       await navigator.clipboard.writeText(summary);
       setCopiedField("summary");
-      toast.success("Inquiry summary copied to clipboard", 200);
+      toast.success("Inquiry summary copied to clipboard");
       setTimeout(() => setCopiedField(null), 2000);
     } catch {
-      toast.error("Failed to copy summary", 400);
+      toast.error("Failed to copy summary");
     }
   };
 
@@ -124,14 +132,14 @@ export default function ContactDrawer({
         : newStatus === "contacted"
         ? "Marked as Contacted"
         : "Marked as Pending";
-    toast.success(label, 200);
+    toast.success(label);
   };
 
   const handleDelete = async () => {
     setIsDeleting(true);
     try {
       await contactService.deleteContact(contact.id);
-      toast.success("Client inquiry removed successfully", 200);
+      toast.success("Client inquiry removed successfully");
       setShowDeleteConfirm(false);
       onClose();
       onSuccess();
@@ -151,7 +159,7 @@ export default function ContactDrawer({
       }}
       title="Client Inquiry Details"
       subtitle={`Received on ${formattedDate}${formattedTime ? ` at ${formattedTime}` : ""}`}
-      widthClass="w-full sm:max-w-xl lg:w-[42vw] lg:max-w-2xl"
+      widthClass="sm:max-w-xl lg:w-[42vw] lg:max-w-2xl"
     >
       <div className="space-y-6 pb-6">
         {/* TOP: Client Profile & Status Header Card */}
@@ -163,12 +171,12 @@ export default function ContactDrawer({
               </div>
               <div className="min-w-0">
                 <h3 className="text-lg sm:text-xl font-extrabold text-text-primary tracking-tight truncate">
-                  {contact.name}
+                  {contactName}
                 </h3>
                 <div className="flex items-center gap-2 mt-0.5 text-xs text-gray-500 dark:text-gray-400">
                   <Building2 className="w-3.5 h-3.5 text-brand-accent shrink-0" />
                   <span className="font-semibold text-text-primary truncate">
-                    {contact.companyName || "Independent Client"}
+                    {contactCompany}
                   </span>
                 </div>
               </div>
@@ -196,10 +204,10 @@ export default function ContactDrawer({
           </div>
 
           {/* Requested Service Pill */}
-          <div className="pt-3 border-t border-border-subtle/80 flex items-center justify-between text-xs">
+          <div className="pt-3 border-t border-border-subtle/80 flex items-center justify-between text-xs gap-2">
             <span className="text-gray-400 font-medium">Service Requested</span>
-            <span className="px-3 py-1 rounded-lg bg-brand-primary text-brand-accent font-bold tracking-wide">
-              {contact.service}
+            <span className="px-3 py-1 rounded-lg bg-brand-primary text-brand-accent font-bold tracking-wide truncate max-w-[65%]">
+              {contactServiceLabel}
             </span>
           </div>
         </div>
@@ -211,22 +219,20 @@ export default function ContactDrawer({
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {/* Call Client Direct Action */}
             <a
-              href={`tel:${contact.phone}`}
-              className="flex items-center justify-center gap-2.5 px-4 py-3.5 rounded-xl bg-brand-primary hover:bg-brand-primary/90 text-white font-bold text-xs tracking-wide shadow-md hover:shadow-lg transition-all duration-200 group hover:-translate-y-0.5"
+              href={`tel:${contactPhone}`}
+              className="min-h-[44px] flex items-center justify-center gap-2.5 px-4 py-3 rounded-xl bg-brand-primary hover:bg-brand-primary/90 text-white font-bold text-xs tracking-wide shadow-md hover:shadow-lg transition-all duration-200 group hover:-translate-y-0.5"
             >
               <Phone className="w-4 h-4 text-brand-accent group-hover:scale-110 transition-transform" />
               <span>Call Client Now</span>
             </a>
 
-            {/* Email Client Direct Action */}
             {detectedEmail ? (
               <a
                 href={`mailto:${detectedEmail}?subject=${encodeURIComponent(
-                  `Nana Creative - In response to your ${contact.service} inquiry`
+                  `Nana Creative - In response to your ${contactServiceLabel} inquiry`
                 )}`}
-                className="flex items-center justify-center gap-2.5 px-4 py-3.5 rounded-xl bg-bg-surface hover:bg-border-subtle/40 border border-border-subtle text-text-primary font-bold text-xs tracking-wide shadow-sm hover:shadow-md transition-all duration-200 group hover:-translate-y-0.5"
+                className="min-h-[44px] flex items-center justify-center gap-2.5 px-4 py-3 rounded-xl bg-bg-surface hover:bg-border-subtle/40 border border-border-subtle text-text-primary font-bold text-xs tracking-wide shadow-sm hover:shadow-md transition-all duration-200 group hover:-translate-y-0.5"
               >
                 <Mail className="w-4 h-4 text-brand-accent group-hover:scale-110 transition-transform" />
                 <span>Email Client</span>
@@ -239,7 +245,7 @@ export default function ContactDrawer({
                     "No email address submitted. Please reach out via phone."
                   )
                 }
-                className="flex items-center justify-center gap-2.5 px-4 py-3.5 rounded-xl bg-bg-surface border border-border-subtle text-gray-400 font-semibold text-xs tracking-wide cursor-not-allowed opacity-75"
+                className="min-h-[44px] flex items-center justify-center gap-2.5 px-4 py-3 rounded-xl bg-bg-surface border border-border-subtle text-gray-400 font-semibold text-xs tracking-wide cursor-not-allowed opacity-75"
               >
                 <Mail className="w-4 h-4 text-gray-400" />
                 <span>No Email Provided</span>
@@ -254,7 +260,6 @@ export default function ContactDrawer({
             Contact Information
           </p>
 
-          {/* Phone row with quick copy */}
           <div className="flex items-center justify-between p-3.5 rounded-xl bg-bg-app border border-border-subtle">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-9 h-9 rounded-lg bg-brand-primary/10 text-brand-accent flex items-center justify-center shrink-0">
@@ -265,16 +270,16 @@ export default function ContactDrawer({
                   Phone Number
                 </span>
                 <span className="font-mono text-xs font-bold text-text-primary truncate block">
-                  {contact.phone}
+                  {contactPhone}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
-                onClick={() => handleCopy(contact.phone, "Phone number", "phone")}
-                className="p-2 rounded-lg text-gray-400 hover:text-brand-accent hover:bg-border-subtle/50 transition-colors cursor-pointer"
+                onClick={() => handleCopy(contactPhone, "Phone number", "phone")}
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-gray-400 hover:text-brand-accent hover:bg-border-subtle/50 transition-colors cursor-pointer"
                 title="Copy Phone Number"
               >
                 {copiedField === "phone" ? (
@@ -284,8 +289,8 @@ export default function ContactDrawer({
                 )}
               </button>
               <a
-                href={`tel:${contact.phone}`}
-                className="p-2 rounded-lg text-gray-400 hover:text-brand-accent hover:bg-border-subtle/50 transition-colors"
+                href={`tel:${contactPhone}`}
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-gray-400 hover:text-brand-accent hover:bg-border-subtle/50 transition-colors"
                 title="Dial Phone"
               >
                 <ExternalLink className="w-4 h-4" />
@@ -293,7 +298,6 @@ export default function ContactDrawer({
             </div>
           </div>
 
-          {/* Email row with quick copy */}
           <div className="flex items-center justify-between p-3.5 rounded-xl bg-bg-app border border-border-subtle">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-9 h-9 rounded-lg bg-brand-primary/10 text-brand-accent flex items-center justify-center shrink-0">
@@ -310,11 +314,11 @@ export default function ContactDrawer({
             </div>
 
             {detectedEmail && (
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => handleCopy(detectedEmail, "Email address", "email")}
-                  className="p-2 rounded-lg text-gray-400 hover:text-brand-accent hover:bg-border-subtle/50 transition-colors cursor-pointer"
+                  className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-gray-400 hover:text-brand-accent hover:bg-border-subtle/50 transition-colors cursor-pointer"
                   title="Copy Email Address"
                 >
                   {copiedField === "email" ? (
@@ -327,7 +331,6 @@ export default function ContactDrawer({
             )}
           </div>
 
-          {/* Company details row */}
           <div className="flex items-center justify-between p-3.5 rounded-xl bg-bg-app border border-border-subtle">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-9 h-9 rounded-lg bg-brand-primary/10 text-brand-accent flex items-center justify-center shrink-0">
@@ -338,15 +341,15 @@ export default function ContactDrawer({
                   Organization / Company
                 </span>
                 <span className="text-xs font-bold text-text-primary truncate block">
-                  {contact.companyName}
+                  {contactCompany}
                 </span>
               </div>
             </div>
 
             <button
               type="button"
-              onClick={() => handleCopy(contact.companyName, "Company name", "company")}
-              className="p-2 rounded-lg text-gray-400 hover:text-brand-accent hover:bg-border-subtle/50 transition-colors cursor-pointer"
+              onClick={() => handleCopy(contactCompany, "Company name", "company")}
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-gray-400 hover:text-brand-accent hover:bg-border-subtle/50 transition-colors cursor-pointer"
               title="Copy Company Name"
             >
               {copiedField === "company" ? (
@@ -367,8 +370,8 @@ export default function ContactDrawer({
             </p>
             <button
               type="button"
-              onClick={() => handleCopy(contact.message, "Client message", "message")}
-              className="text-xs font-semibold text-brand-primary dark:text-brand-accent hover:underline flex items-center gap-1 cursor-pointer"
+              onClick={() => handleCopy(contactMessage, "Client message", "message")}
+              className="min-h-[36px] text-xs font-semibold text-brand-primary dark:text-brand-accent hover:underline flex items-center gap-1 cursor-pointer"
             >
               {copiedField === "message" ? (
                 <>
@@ -386,7 +389,7 @@ export default function ContactDrawer({
 
           <div className="p-4 sm:p-5 rounded-2xl bg-bg-app border border-border-subtle">
             <p className="text-xs sm:text-sm text-text-primary leading-relaxed whitespace-pre-wrap font-normal">
-              {contact.message}
+              {contactMessage}
             </p>
           </div>
         </div>
@@ -396,17 +399,19 @@ export default function ContactDrawer({
           <div className="space-y-1 text-gray-500 dark:text-gray-400">
             <div className="flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-brand-accent" />
-              <span>Received: {formattedDate} {formattedTime}</span>
+              <span>
+                Received: {formattedDate} {formattedTime}
+              </span>
             </div>
-            <div className="text-[11px] text-gray-400 font-mono truncate">
-              Reference: {contact.id}
+            <div className="text-[11px] text-gray-400">
+              Service: <span className="font-semibold text-text-primary">{contactServiceLabel}</span>
             </div>
           </div>
 
           <button
             type="button"
             onClick={handleCopySummary}
-            className="px-3.5 py-2 rounded-lg bg-bg-surface hover:bg-border-subtle/50 border border-border-subtle text-text-primary font-semibold text-xs transition-colors flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-bg-surface hover:bg-border-subtle/50 border border-border-subtle text-text-primary font-semibold text-xs transition-colors flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
           >
             {copiedField === "summary" ? (
               <Check className="w-3.5 h-3.5 text-brand-accent" />
@@ -427,7 +432,7 @@ export default function ContactDrawer({
             <button
               type="button"
               onClick={() => handleStatusUpdate("pending")}
-              className={`px-3 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+              className={`min-h-[44px] px-3 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
                 currentStatus === "pending"
                   ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/40 shadow-sm"
                   : "bg-bg-app text-gray-400 border-border-subtle hover:text-text-primary"
@@ -438,7 +443,7 @@ export default function ContactDrawer({
             <button
               type="button"
               onClick={() => handleStatusUpdate("contacted")}
-              className={`px-3 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+              className={`min-h-[44px] px-3 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
                 currentStatus === "contacted"
                   ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/40 shadow-sm"
                   : "bg-bg-app text-gray-400 border-border-subtle hover:text-text-primary"
@@ -449,7 +454,7 @@ export default function ContactDrawer({
             <button
               type="button"
               onClick={() => handleStatusUpdate("resolved")}
-              className={`px-3 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+              className={`min-h-[44px] px-3 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
                 currentStatus === "resolved"
                   ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/40 shadow-sm"
                   : "bg-bg-app text-gray-400 border-border-subtle hover:text-text-primary"
@@ -466,7 +471,7 @@ export default function ContactDrawer({
             <button
               type="button"
               onClick={() => setShowDeleteConfirm(true)}
-              className="w-full flex items-center justify-center gap-2 p-3 rounded-xl border border-red-500/30 text-red-500 hover:bg-red-500/10 text-xs font-bold transition-colors cursor-pointer"
+              className="min-h-[44px] w-full flex items-center justify-center gap-2 p-3 rounded-xl border border-red-500/30 text-red-500 hover:bg-red-500/10 text-xs font-bold transition-colors cursor-pointer"
             >
               <Trash2 className="w-4 h-4" />
               <span>Delete Contact Request</span>
@@ -481,7 +486,7 @@ export default function ContactDrawer({
                   </h4>
                   <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
                     Are you sure you want to delete this contact inquiry from{" "}
-                    <strong className="text-text-primary">{contact.name}</strong>?
+                    <strong className="text-text-primary">{contactName}</strong>?
                     This action cannot be undone.
                   </p>
                 </div>
@@ -492,7 +497,7 @@ export default function ContactDrawer({
                   type="button"
                   onClick={() => setShowDeleteConfirm(false)}
                   disabled={isDeleting}
-                  className="px-3 py-1.5 rounded-lg border border-border-subtle text-xs font-semibold text-text-primary hover:bg-bg-app transition-colors cursor-pointer"
+                  className="min-h-[44px] px-4 py-2 rounded-xl border border-border-subtle text-xs font-semibold text-text-primary hover:bg-bg-app transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -500,7 +505,7 @@ export default function ContactDrawer({
                   type="button"
                   onClick={handleDelete}
                   disabled={isDeleting}
-                  className="px-4 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors shadow-sm disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors shadow-sm disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
                 >
                   {isDeleting ? "Deleting..." : "Yes, Delete Inquiry"}
                 </button>

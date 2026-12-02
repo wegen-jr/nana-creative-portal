@@ -1,38 +1,54 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Plus, RefreshCw } from "lucide-react";
 import AwaitingIntegration from "@/components/common/AwaitingIntegration";
 import PartnerDrawer from "@/components/partners/PartnerDrawer";
 import { partnerService } from "@/services/partnerService";
 import { Partner } from "@/types/api.types";
 import { useToast } from "@/contexts/ToastContext";
+import { safeString } from "@/utils/apiHelpers";
 
 export default function ManagePartnersPage() {
   const toast = useToast();
-  const [partners, setPartners] = useState<Partner[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [isPinging, setIsPinging] = useState(false);
+  const mountedRef = useRef(true);
 
-  const checkPartnerEndpoint = useCallback(async () => {
-    setIsPinging(true);
-    try {
-      const data = await partnerService.getPartners();
-      setPartners(data);
-      if (data.length > 0) {
-        toast.success(`Loaded ${data.length} partner(s).`, 200);
+  const [partners, setPartners] = useState<Partner[]>([]);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [isPinging, setIsPinging] = useState(true);
+
+  const checkPartnerEndpoint = useCallback(
+    async (showToastOnSuccess = false) => {
+      setIsPinging(true);
+      try {
+        const data = await partnerService.getPartners();
+        if (!mountedRef.current) return;
+        const safeData = Array.isArray(data) ? data : [];
+        setPartners(safeData);
+        if (safeData.length > 0 && showToastOnSuccess) {
+          toast.success(`Loaded ${safeData.length} partner(s).`);
+        }
+      } catch {
+        // Handled cleanly via AwaitingIntegration fallback
+      } finally {
+        if (mountedRef.current) {
+          setIsPinging(false);
+        }
       }
-    } catch {
-      // Pending backend implementation
-    } finally {
-      setLoading(false);
-      setIsPinging(false);
-    }
-  }, [toast]);
+    },
+    [toast]
+  );
 
   useEffect(() => {
-    checkPartnerEndpoint();
+    mountedRef.current = true;
+    void Promise.resolve().then(() => {
+      if (mountedRef.current) {
+        void checkPartnerEndpoint(false);
+      }
+    });
+    return () => {
+      mountedRef.current = false;
+    };
   }, [checkPartnerEndpoint]);
 
   return (
@@ -56,9 +72,10 @@ export default function ManagePartnersPage() {
 
         <div className="flex items-center gap-3">
           <button
-            onClick={checkPartnerEndpoint}
+            type="button"
+            onClick={() => void checkPartnerEndpoint(true)}
             disabled={isPinging}
-            className="p-3 rounded-xl border border-border-subtle text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-colors flex items-center gap-2 text-xs font-bold cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] p-3 rounded-xl border border-border-subtle text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-colors flex items-center gap-2 text-xs font-bold cursor-pointer disabled:opacity-50"
             title="Refresh Partners"
           >
             <RefreshCw
@@ -68,8 +85,9 @@ export default function ManagePartnersPage() {
           </button>
 
           <button
+            type="button"
             onClick={() => setIsDrawerOpen(true)}
-            className="px-5 py-3 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary font-bold text-xs tracking-wide shadow-md hover:shadow-lg transition-all duration-300 flex items-center gap-2 cursor-pointer hover:-translate-y-0.5"
+            className="min-h-[44px] px-5 py-3 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary font-bold text-xs tracking-wide shadow-md hover:shadow-lg transition-all duration-300 flex items-center gap-2 cursor-pointer hover:-translate-y-0.5"
           >
             <Plus className="w-4 h-4" />
             <span>Configure Partner</span>
@@ -77,13 +95,14 @@ export default function ManagePartnersPage() {
         </div>
       </div>
 
-      {/* If live data exists, render table; otherwise render clean minimalist empty state */}
       {partners.length > 0 ? (
         <div className="bg-bg-surface rounded-2xl border border-border-subtle shadow-sm p-6 overflow-hidden">
           <p className="text-xs font-bold text-brand-accent mb-4">
             Active Partners ({partners.length})
           </p>
-          <div className="overflow-x-auto">
+
+          {/* Desktop Table */}
+          <div className="hidden lg:block overflow-x-auto">
             <table className="w-full text-left border-collapse min-w-[600px]">
               <thead className="border-b border-border-subtle text-xs uppercase text-text-primary">
                 <tr>
@@ -95,32 +114,57 @@ export default function ManagePartnersPage() {
               </thead>
               <tbody className="divide-y divide-border-subtle text-sm">
                 {partners.map((partner) => (
-                  <tr key={partner.id} className="hover:bg-border-subtle/30 transition-colors">
+                  <tr
+                    key={partner.id}
+                    className="hover:bg-border-subtle/30 transition-colors"
+                  >
                     <td className="py-3 px-4 font-bold text-text-primary">
-                      {partner.name}
+                      {safeString(partner.name, "Partner")}
                     </td>
                     <td className="py-3 px-4 font-mono text-xs text-gray-400">
-                      {partner.contactEmail}
+                      {safeString(partner.contactEmail, "—")}
                     </td>
                     <td className="py-3 px-4">
                       <span className="px-2 py-0.5 rounded bg-brand-primary text-brand-accent text-xs font-semibold">
-                        {partner.tier}
+                        {safeString(partner.tier, "Creator")}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-xs font-semibold">
-                      {partner.status}
+                      {safeString(partner.status, "Pending")}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+
+          {/* Mobile & Tablet Stacked Cards */}
+          <div className="lg:hidden divide-y divide-border-subtle">
+            {partners.map((partner) => (
+              <div key={partner.id} className="py-4 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-bold text-text-primary text-sm truncate">
+                    {safeString(partner.name, "Partner")}
+                  </p>
+                  <span className="px-2 py-0.5 rounded bg-brand-primary text-brand-accent text-[11px] font-semibold shrink-0">
+                    {safeString(partner.tier, "Creator")}
+                  </span>
+                </div>
+                <p className="text-xs font-mono text-gray-400 truncate">
+                  {safeString(partner.contactEmail, "—")}
+                </p>
+                <p className="text-xs font-semibold text-text-primary">
+                  Status: {safeString(partner.status, "Pending")}
+                </p>
+              </div>
+            ))}
+          </div>
         </div>
       ) : (
         <AwaitingIntegration
           moduleName="Brand Partner Directory"
           description="The partner directory is currently in development and will be available in an upcoming release."
-          onRefresh={checkPartnerEndpoint}
+          onRefresh={() => void checkPartnerEndpoint(true)}
           isRefreshing={isPinging}
         />
       )}
@@ -129,9 +173,7 @@ export default function ManagePartnersPage() {
       <PartnerDrawer
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
-        onSuccess={() => {
-          checkPartnerEndpoint();
-        }}
+        onSuccess={() => void checkPartnerEndpoint(false)}
       />
     </div>
   );

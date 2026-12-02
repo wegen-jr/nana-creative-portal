@@ -27,6 +27,7 @@ export default function AdminHeader() {
   const userInitials = user?.name
     ? user.name
         .split(" ")
+        .filter(Boolean)
         .map((n) => n[0])
         .join("")
         .toUpperCase()
@@ -49,23 +50,23 @@ export default function AdminHeader() {
       {/* Active User Profile */}
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-2.5">
-          {/* User Avatar */}
           <div className="w-8 h-8 rounded-full bg-brand-primary text-brand-accent font-bold text-xs flex items-center justify-center ring-1 ring-border-subtle shrink-0">
             {userInitials}
           </div>
 
-          {/* User Name & Role Badge */}
           <div className="text-left hidden sm:block min-w-0">
             <p className="text-xs font-bold text-text-primary leading-tight truncate">
-              {user?.name || "Workspace Admin"}
+              {user?.name || "Workspace Member"}
             </p>
             <div className="flex items-center gap-1.5 mt-0.5">
               <span className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-brand-primary text-brand-accent uppercase tracking-wider">
-                {user?.role || "ADMIN"}
+                {user?.role ? user.role.toUpperCase() : "STAFF"}
               </span>
-              <span className="text-[10px] text-gray-400 font-mono truncate max-w-[150px]">
-                {user?.email || "admin@nanacreative.com"}
-              </span>
+              {user?.email && (
+                <span className="text-[10px] text-gray-400 font-mono truncate max-w-[160px]">
+                  {user.email}
+                </span>
+              )}
             </div>
           </div>
         </div>

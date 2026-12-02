@@ -1,4 +1,8 @@
-import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from "axios";
+import axios, {
+  AxiosError,
+  AxiosInstance,
+  InternalAxiosRequestConfig,
+} from "axios";
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "https://nana-backend-2jvy.onrender.com";
@@ -7,8 +11,9 @@ export const AUTH_TOKEN_KEY = "nana_auth_token";
 export const USER_DATA_KEY = "nana_user_data";
 
 /**
- * Enterprise Axios client configured for Nana Creative Admin Portal.
- * Automatically handles JWT Bearer authentication injection and 401 redirects.
+ * Axios client configured for Nana Creative Admin Portal.
+ * Uses a 30-second timeout to accommodate server cold starts, injects JWT Bearer
+ * tokens, lets browser set multipart boundaries for FormData, and handles 401s cleanly.
  */
 export const apiClient: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
@@ -18,7 +23,7 @@ export const apiClient: AxiosInstance = axios.create({
   },
 });
 
-// Request Interceptor: Attach JWT Bearer Token
+// Request Interceptor: Attach JWT Bearer Token & handle FormData headers
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     if (typeof window !== "undefined") {
@@ -27,31 +32,30 @@ apiClient.interceptors.request.use(
         config.headers.Authorization = `Bearer ${token}`;
       }
     }
+
+    if (typeof FormData !== "undefined" && config.data instanceof FormData) {
+      if (config.headers) {
+        delete config.headers["Content-Type"];
+      }
+    }
+
     return config;
   },
   (error) => Promise.reject(error)
 );
 
-// Response Interceptor: Global 401 Unauthorized handling
+// Response Interceptor: Global 401 Unauthorized handling without redirect loops
 apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
-    if (error.response?.status === 401) {
+    const requestUrl = error.config?.url || "";
+    const isLoginRequest = requestUrl.includes("/auth/login");
+
+    if (error.response?.status === 401 && !isLoginRequest) {
       if (typeof window !== "undefined") {
-        // Clear stored session
         localStorage.removeItem(AUTH_TOKEN_KEY);
         localStorage.removeItem(USER_DATA_KEY);
-
-        // Notify session listeners
         window.dispatchEvent(new Event("nana_auth_unauthorized"));
-
-        // Redirect to /login if not already on login page
-        const currentPath = window.location.pathname;
-        if (currentPath !== "/login" && currentPath !== "/") {
-          window.location.href = `/login?redirect=${encodeURIComponent(
-            currentPath
-          )}&reason=session_expired`;
-        }
       }
     }
     return Promise.reject(error);

@@ -3,9 +3,14 @@
 import { useState, useEffect } from "react";
 import { Eye, EyeOff, Loader2, Sparkles, User, Shield } from "lucide-react";
 import SlidingDrawer from "@/components/common/SlidingDrawer";
-import { UserResponseDto, CreateUserDto, UpdateUserDto } from "@/types/api.types";
+import {
+  UserResponseDto,
+  CreateUserDto,
+  UpdateUserDto,
+} from "@/types/api.types";
 import { userService } from "@/services/userService";
 import { useToast } from "@/contexts/ToastContext";
+import { extractErrorMessage } from "@/utils/apiHelpers";
 
 interface UserDrawerProps {
   isOpen: boolean;
@@ -30,21 +35,33 @@ export default function UserDrawer({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (userToEdit) {
-      setName(userToEdit.name || "");
-      setEmail(userToEdit.email || "");
-      setPassword("");
-      const normalizedRole =
-        userToEdit.role?.toUpperCase() === "ADMIN" ? "ADMIN" : "USER";
-      setRole(normalizedRole);
-    } else {
-      setName("");
-      setEmail("");
-      setPassword("");
-      setRole("USER");
-    }
-    setError(null);
-    setShowPassword(false);
+    if (!isOpen) return;
+    let cancelled = false;
+
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      if (userToEdit) {
+        setName(userToEdit.name || "");
+        setEmail(userToEdit.email || "");
+        setPassword("");
+        const normalizedRole =
+          String(userToEdit.role || "").toUpperCase() === "ADMIN"
+            ? "ADMIN"
+            : "USER";
+        setRole(normalizedRole);
+      } else {
+        setName("");
+        setEmail("");
+        setPassword("");
+        setRole("USER");
+      }
+      setError(null);
+      setShowPassword(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [userToEdit, isOpen]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -56,6 +73,11 @@ export default function UserDrawer({
 
     if (!userToEdit && (!password || password.length < 8)) {
       setError("Password is required and must be at least 8 characters.");
+      return;
+    }
+
+    if (userToEdit && password.trim() && password.trim().length < 8) {
+      setError("New password must be at least 8 characters.");
       return;
     }
 
@@ -73,7 +95,7 @@ export default function UserDrawer({
           payload.password = password.trim();
         }
         await userService.updateUser(userToEdit.id, payload);
-        toast.success("User account updated successfully", 200);
+        toast.success("User account updated successfully");
       } else {
         const payload: CreateUserDto = {
           name: name.trim(),
@@ -82,28 +104,18 @@ export default function UserDrawer({
           role,
         };
         await userService.createUser(payload);
-        toast.success("New user created successfully", 201);
+        toast.success("New user created successfully");
       }
 
       onSuccess();
       onClose();
     } catch (err: unknown) {
-      const axiosErr = err as {
-        response?: {
-          status?: number;
-          data?: { message?: string | string[]; error?: string };
-        };
-        message?: string;
-      };
-      const statusCode = axiosErr.response?.status || 400;
-      const rawMsg =
-        axiosErr.response?.data?.message ||
-        axiosErr.response?.data?.error ||
-        axiosErr.message ||
-        "Failed to save user. Please verify user details.";
-      const errorString = Array.isArray(rawMsg) ? rawMsg.join(", ") : String(rawMsg);
+      const errorString = extractErrorMessage(
+        err,
+        "Failed to save user. Please verify user details."
+      );
       setError(errorString);
-      toast.error(errorString, statusCode);
+      toast.error(errorString);
     } finally {
       setIsSubmitting(false);
     }
@@ -115,7 +127,7 @@ export default function UserDrawer({
       onClose={onClose}
       title={userToEdit ? "Edit User Account" : "Create User"}
       subtitle="Configure user credentials and access permissions"
-      widthClass="w-full sm:max-w-xl md:max-w-2xl lg:max-w-[42vw]"
+      widthClass="sm:max-w-xl md:max-w-2xl lg:max-w-[42vw]"
     >
       <form onSubmit={handleSubmit} className="space-y-6">
         {error && (
@@ -160,25 +172,36 @@ export default function UserDrawer({
         {/* Password */}
         <div>
           <label className="block text-xs font-bold uppercase tracking-wider text-text-primary mb-2">
-            Password {userToEdit ? <span className="text-gray-400 font-normal">(leave blank to keep current)</span> : <span className="text-brand-accent">*</span>}
+            Password{" "}
+            {userToEdit ? (
+              <span className="text-gray-400 font-normal">
+                (leave blank to keep current)
+              </span>
+            ) : (
+              <span className="text-brand-accent">*</span>
+            )}
           </label>
           <div className="relative">
             <input
               type={showPassword ? "text" : "password"}
               required={!userToEdit}
-              minLength={8}
+              minLength={userToEdit ? undefined : 8}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={userToEdit ? "••••••••" : "Minimum 8 characters"}
-              className="w-full h-12 pl-4 pr-11 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent outline-none text-sm font-semibold text-text-primary transition-all bg-bg-app font-mono placeholder:text-gray-400"
+              className="w-full h-12 pl-4 pr-12 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent outline-none text-sm font-semibold text-text-primary transition-all bg-bg-app font-mono placeholder:text-gray-400"
             />
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-brand-accent transition-colors p-1 cursor-pointer"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-brand-accent transition-colors min-w-[36px] min-h-[36px] flex items-center justify-center cursor-pointer"
               aria-label={showPassword ? "Hide password" : "Show password"}
             >
-              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              {showPassword ? (
+                <EyeOff className="w-4 h-4" />
+              ) : (
+                <Eye className="w-4 h-4" />
+              )}
             </button>
           </div>
         </div>
@@ -188,9 +211,9 @@ export default function UserDrawer({
           <label className="block text-xs font-bold uppercase tracking-wider text-text-primary mb-2">
             Access Role <span className="text-brand-accent">*</span>
           </label>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label
-              className={`flex items-center gap-3 p-4 rounded-xl border cursor-pointer transition-all ${
+              className={`min-h-[56px] flex items-center gap-3 p-4 rounded-xl border cursor-pointer transition-all ${
                 role === "USER"
                   ? "border-brand-accent bg-brand-primary/10 text-text-primary shadow-sm"
                   : "border-border-subtle bg-bg-app text-gray-500 hover:border-gray-400"
@@ -204,15 +227,23 @@ export default function UserDrawer({
                 onChange={() => setRole("USER")}
                 className="hidden"
               />
-              <User className={`w-5 h-5 ${role === "USER" ? "text-brand-accent" : "text-gray-400"}`} />
+              <User
+                className={`w-5 h-5 shrink-0 ${
+                  role === "USER" ? "text-brand-accent" : "text-gray-400"
+                }`}
+              />
               <div>
-                <p className="text-xs font-bold text-text-primary">Standard User</p>
-                <p className="text-[10px] text-gray-400">Regular portal member</p>
+                <p className="text-xs font-bold text-text-primary">
+                  Standard User
+                </p>
+                <p className="text-[10px] text-gray-400">
+                  Regular portal member
+                </p>
               </div>
             </label>
 
             <label
-              className={`flex items-center gap-3 p-4 rounded-xl border cursor-pointer transition-all ${
+              className={`min-h-[56px] flex items-center gap-3 p-4 rounded-xl border cursor-pointer transition-all ${
                 role === "ADMIN"
                   ? "border-brand-accent bg-brand-primary/10 text-text-primary shadow-sm"
                   : "border-border-subtle bg-bg-app text-gray-500 hover:border-gray-400"
@@ -226,10 +257,18 @@ export default function UserDrawer({
                 onChange={() => setRole("ADMIN")}
                 className="hidden"
               />
-              <Shield className={`w-5 h-5 ${role === "ADMIN" ? "text-brand-accent" : "text-gray-400"}`} />
+              <Shield
+                className={`w-5 h-5 shrink-0 ${
+                  role === "ADMIN" ? "text-brand-accent" : "text-gray-400"
+                }`}
+              />
               <div>
-                <p className="text-xs font-bold text-text-primary">Administrator</p>
-                <p className="text-[10px] text-gray-400">Full control &amp; management</p>
+                <p className="text-xs font-bold text-text-primary">
+                  Administrator
+                </p>
+                <p className="text-[10px] text-gray-400">
+                  Full control &amp; management
+                </p>
               </div>
             </label>
           </div>
@@ -240,7 +279,7 @@ export default function UserDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2.5 rounded-xl border border-border-subtle text-xs font-bold text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-colors cursor-pointer"
+            className="min-h-[44px] px-5 py-2.5 rounded-xl border border-border-subtle text-xs font-bold text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-colors cursor-pointer"
           >
             Cancel
           </button>
@@ -248,7 +287,7 @@ export default function UserDrawer({
           <button
             type="submit"
             disabled={isSubmitting}
-            className="px-6 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary font-bold text-xs tracking-wide shadow-md hover:shadow-lg transition-all duration-300 flex items-center gap-2 cursor-pointer disabled:opacity-75"
+            className="min-h-[44px] px-6 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary font-bold text-xs tracking-wide shadow-md hover:shadow-lg transition-all duration-300 flex items-center gap-2 cursor-pointer disabled:opacity-75"
           >
             {isSubmitting ? (
               <>

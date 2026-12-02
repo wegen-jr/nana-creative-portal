@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Loader2,
   CheckCircle2,
@@ -15,15 +15,15 @@ import {
   FileText,
   AlertCircle,
   Clock,
-  Sparkles,
   Send,
+  Video,
 } from "lucide-react";
 import SlidingDrawer from "@/components/common/SlidingDrawer";
 import { Task, TaskSubmission } from "@/types/api.types";
-import taskService from "@/services/taskService";
 import taskSubmissionService from "@/services/taskSubmissionService";
 import { useToast } from "@/contexts/ToastContext";
 import ConfirmationModal from "@/components/common/ConfirmationModal";
+import { safeDateTime, safeNumber } from "@/utils/apiHelpers";
 
 interface TaskSubmissionDrawerProps {
   isOpen: boolean;
@@ -47,7 +47,6 @@ export default function TaskSubmissionDrawer({
   resolvedNames,
 }: TaskSubmissionDrawerProps) {
   const toast = useToast();
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [submissions, setSubmissions] = useState<TaskSubmission[]>([]);
   const [loadingSubmissions, setLoadingSubmissions] = useState(false);
@@ -57,42 +56,73 @@ export default function TaskSubmissionDrawer({
   const [adminFeedback, setAdminFeedback] = useState("");
   const [isSubmittingFeedback, setIsSubmittingFeedback] = useState(false);
 
-  // Submit Work form state (Staff or Admin helper submission)
+  // Submit Work form state (Video Link vs Document Reference)
   const [showSubmitWork, setShowSubmitWork] = useState(false);
+  const [deliverableMode, setDeliverableMode] = useState<"VIDEO_LINK" | "DOCUMENT_FILE">(
+    "VIDEO_LINK"
+  );
   const [videoUrl, setVideoUrl] = useState("");
+  const [fileUrl, setFileUrl] = useState("");
+  const [originalName, setOriginalName] = useState("");
   const [submissionNotes, setSubmissionNotes] = useState("");
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [isSubmittingWork, setIsSubmittingWork] = useState(false);
 
   // Approve confirmation modal state
   const [showApproveConfirm, setShowApproveConfirm] = useState(false);
   const [isApproving, setIsApproving] = useState(false);
 
+  const taskId = task?.id || "";
+
   const loadSubmissions = useCallback(async () => {
-    if (!task) return;
+    if (!taskId) return;
     setLoadingSubmissions(true);
     try {
-      const data = await taskSubmissionService.getSubmissionsByTaskId(task.id);
-      setSubmissions(data);
+      const data = await taskSubmissionService.getSubmissionsByTaskId(taskId);
+      setSubmissions(Array.isArray(data) ? data : []);
     } catch {
-      // Gracefully handled if no submissions exist yet
       setSubmissions([]);
     } finally {
       setLoadingSubmissions(false);
     }
-  }, [task]);
+  }, [taskId]);
 
   useEffect(() => {
-    if (isOpen && task) {
-      loadSubmissions();
+    if (!isOpen || !taskId) return;
+    let cancelled = false;
+
+    const init = async () => {
       setShowRevisionForm(false);
       setAdminFeedback("");
       setShowSubmitWork(false);
+      setDeliverableMode("VIDEO_LINK");
       setVideoUrl("");
+      setFileUrl("");
+      setOriginalName("");
       setSubmissionNotes("");
-      setUploadFile(null);
-    }
-  }, [isOpen, task, loadSubmissions]);
+
+      setLoadingSubmissions(true);
+      try {
+        const data = await taskSubmissionService.getSubmissionsByTaskId(taskId);
+        if (!cancelled) {
+          setSubmissions(Array.isArray(data) ? data : []);
+        }
+      } catch {
+        if (!cancelled) {
+          setSubmissions([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingSubmissions(false);
+        }
+      }
+    };
+
+    void init();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, taskId]);
 
   if (!task) return null;
 
@@ -102,22 +132,30 @@ export default function TaskSubmissionDrawer({
     task.service?.name || resolvedNames?.serviceName || "Production Service";
   const tierDisplay = task.tier?.name || resolvedNames?.tierName || "Standard";
   const assigneeDisplay =
-    task.assignedTo?.name || resolvedNames?.assigneeName || "Assigned Creator";
-  const rateDisplay =
+    task.assignedTo?.name || resolvedNames?.assigneeName || "Unassigned";
+  const rateDisplay = safeNumber(
     task.rateLockedUsd ??
-    resolvedNames?.rateUsd ??
-    task.defaultRateUsd ??
-    task.tier?.defaultRateUsd ??
-    0;
+      resolvedNames?.rateUsd ??
+      task.defaultRateUsd ??
+      task.tier?.defaultRateUsd,
+    0
+  );
 
-  // Handle Task Approval
+  // Most recent submission is targeted for approval or revision feedback
+  const latestSubmission = submissions.length > 0 ? submissions[0] : null;
+
   const handleApprove = async () => {
+    if (!latestSubmission) {
+      toast.error("No submission found to approve yet.");
+      setShowApproveConfirm(false);
+      return;
+    }
+
     setIsApproving(true);
     try {
-      await taskService.approveTask(task.id);
+      await taskSubmissionService.approveSubmission(task.id, latestSubmission.id);
       toast.success(
-        `Task "${task.title}" approved and locked into 10th-of-month payroll`,
-        200
+        `Task "${task.title}" approved and synced to 10th-of-month payroll`
       );
       setShowApproveConfirm(false);
       onSuccess();
@@ -129,24 +167,27 @@ export default function TaskSubmissionDrawer({
     }
   };
 
-  // Handle Request Revision
   const handleRejectWithFeedback = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!latestSubmission) {
+      toast.error("No submission found to request revisions on.");
+      return;
+    }
     if (!adminFeedback.trim()) {
-      toast.error("Please provide revision feedback for the creator.", 400);
+      toast.error("Please provide revision feedback for the creator.");
       return;
     }
 
     setIsSubmittingFeedback(true);
     try {
-      await taskService.rejectTask(task.id, {
+      await taskSubmissionService.rejectSubmission(task.id, latestSubmission.id, {
         adminFeedback: adminFeedback.trim(),
       });
-      toast.success("Revision requested. Task status set to REVISION.", 200);
+      toast.success("Revision requested. Task status updated to Revision.");
       setShowRevisionForm(false);
       setAdminFeedback("");
       onSuccess();
-      loadSubmissions();
+      await loadSubmissions();
     } catch (err: unknown) {
       toast.handleApiError(err);
     } finally {
@@ -154,35 +195,62 @@ export default function TaskSubmissionDrawer({
     }
   };
 
-  // Handle Submit Deliverable
   const handleSubmitWork = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!videoUrl.trim() && !uploadFile) {
-      toast.error("Please provide either a video link or upload a file.", 400);
-      return;
+
+    if (deliverableMode === "VIDEO_LINK") {
+      if (!videoUrl.trim()) {
+        toast.error("Please provide a valid video link.");
+        return;
+      }
+      try {
+        new URL(videoUrl.trim());
+      } catch {
+        toast.error("Please enter a valid full URL (including https://).");
+        return;
+      }
+    } else {
+      if (!fileUrl.trim()) {
+        toast.error("Please provide the document file URL.");
+        return;
+      }
+      try {
+        new URL(fileUrl.trim());
+      } catch {
+        toast.error("Please enter a valid document URL (including https://).");
+        return;
+      }
     }
 
     setIsSubmittingWork(true);
     try {
-      if (uploadFile) {
-        const formData = new FormData();
-        formData.append("file", uploadFile);
-        if (submissionNotes.trim()) formData.append("notes", submissionNotes.trim());
-        await taskService.submitFile(task.id, formData);
-      } else {
-        await taskService.submitLink(task.id, {
+      if (deliverableMode === "VIDEO_LINK") {
+        await taskSubmissionService.submitLink(task.id, {
           url: videoUrl.trim(),
+          notes: submissionNotes.trim() || undefined,
+        });
+      } else {
+        const derivedName =
+          originalName.trim() ||
+          fileUrl.trim().split("/").pop()?.split("?")[0] ||
+          "deliverable-document.pdf";
+        const fileKey = `submissions/${task.id}/${Date.now()}-${derivedName}`;
+        await taskSubmissionService.submitFile(task.id, {
+          fileKey,
+          fileUrl: fileUrl.trim(),
+          originalName: derivedName,
           notes: submissionNotes.trim() || undefined,
         });
       }
 
-      toast.success("Deliverable submitted. Task status set to SUBMITTED.", 201);
+      toast.success("Deliverable submitted for review.");
       setShowSubmitWork(false);
       setVideoUrl("");
-      setUploadFile(null);
+      setFileUrl("");
+      setOriginalName("");
       setSubmissionNotes("");
       onSuccess();
-      loadSubmissions();
+      await loadSubmissions();
     } catch (err: unknown) {
       toast.handleApiError(err);
     } finally {
@@ -227,15 +295,15 @@ export default function TaskSubmissionDrawer({
     <SlidingDrawer
       isOpen={isOpen}
       onClose={onClose}
-      title="Task Deliverable &amp; Submissions"
-      subtitle={`Review versioned submissions, give feedback, and authorize payroll payout for "${task.title}".`}
-      widthClass="w-full sm:max-w-xl lg:w-[48vw] lg:max-w-3xl"
+      title="Task Deliverable & Submissions"
+      subtitle={`Review versioned submissions, give feedback, and authorize payout for "${task.title || "Task"}".`}
+      widthClass="sm:max-w-xl lg:w-[48vw] lg:max-w-3xl"
     >
       <div className="space-y-6">
         {/* Status & Priority Ribbon */}
         <div className="p-4 rounded-2xl bg-bg-app border border-border-subtle flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            {getStatusBadge(task.status)}
+          <div className="flex items-center gap-2 flex-wrap">
+            {getStatusBadge(task.status || "PENDING")}
             {task.isUrgent && (
               <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-500/10 text-red-500 border border-red-500/20 animate-pulse">
                 URGENT
@@ -245,19 +313,19 @@ export default function TaskSubmissionDrawer({
 
           <div className="flex items-center gap-1 text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-xl">
             <DollarSign className="w-4 h-4" />
-            <span>${Number(rateDisplay).toFixed(2)} USD</span>
+            <span>{rateDisplay.toFixed(2)} USD</span>
           </div>
         </div>
 
         {/* Task Context Details Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
           <div className="p-3 rounded-xl bg-bg-app border border-border-subtle">
             <span className="text-[10px] text-gray-400 uppercase tracking-wider block">
               Client
             </span>
             <p className="font-bold text-text-primary mt-0.5 truncate flex items-center gap-1">
-              <Building2 className="w-3 h-3 text-gray-400" />
-              <span>{companyDisplay}</span>
+              <Building2 className="w-3 h-3 text-gray-400 shrink-0" />
+              <span className="truncate">{companyDisplay}</span>
             </p>
           </div>
 
@@ -266,8 +334,8 @@ export default function TaskSubmissionDrawer({
               Creator
             </span>
             <p className="font-bold text-text-primary mt-0.5 truncate flex items-center gap-1">
-              <User className="w-3 h-3 text-gray-400" />
-              <span>{assigneeDisplay}</span>
+              <User className="w-3 h-3 text-gray-400 shrink-0" />
+              <span className="truncate">{assigneeDisplay}</span>
             </p>
           </div>
 
@@ -285,16 +353,18 @@ export default function TaskSubmissionDrawer({
               Posting Time
             </span>
             <p className="font-mono font-semibold text-text-primary mt-0.5 truncate flex items-center gap-1">
-              <Calendar className="w-3 h-3 text-gray-400" />
-              <span>{task.postingDate} {task.postingTime}</span>
+              <Calendar className="w-3 h-3 text-gray-400 shrink-0" />
+              <span className="truncate">
+                {task.postingDate || "—"} {task.postingTime || ""}
+              </span>
             </p>
           </div>
         </div>
 
         {/* Raw Assets URL Link */}
         {task.rawAssetsUrl && (
-          <div className="p-3.5 rounded-xl bg-bg-app border border-border-subtle flex items-center justify-between">
-            <div className="flex items-center gap-2.5 min-w-0 pr-3">
+          <div className="p-3.5 rounded-xl bg-bg-app border border-border-subtle flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0 pr-2">
               <LinkIcon className="w-4 h-4 text-brand-accent shrink-0" />
               <div className="min-w-0">
                 <span className="text-[10px] uppercase font-bold text-gray-400 block">
@@ -309,7 +379,7 @@ export default function TaskSubmissionDrawer({
               href={task.rawAssetsUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3 py-1.5 rounded-lg bg-brand-primary text-white text-xs font-bold hover:bg-brand-accent hover:text-brand-primary transition-colors flex items-center gap-1 shrink-0"
+              className="min-h-[44px] px-3.5 py-2 rounded-lg bg-brand-primary text-white text-xs font-bold hover:bg-brand-accent hover:text-brand-primary transition-colors flex items-center gap-1 shrink-0"
             >
               <span>Open Folder</span>
               <ExternalLink className="w-3.5 h-3.5" />
@@ -331,7 +401,7 @@ export default function TaskSubmissionDrawer({
 
         {/* Versioned Submissions Timeline */}
         <div className="space-y-3 pt-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2">
               <FileText className="w-4 h-4 text-brand-accent" />
               <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider">
@@ -339,13 +409,17 @@ export default function TaskSubmissionDrawer({
               </h3>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowSubmitWork(!showSubmitWork)}
-              className="text-xs font-bold text-brand-primary dark:text-brand-accent hover:underline cursor-pointer"
-            >
-              {showSubmitWork ? "Hide Deliverable Form" : "+ Upload / Link Deliverable"}
-            </button>
+            {task.status !== "APPROVED" && (
+              <button
+                type="button"
+                onClick={() => setShowSubmitWork(!showSubmitWork)}
+                className="min-h-[36px] px-2 text-xs font-bold text-brand-primary dark:text-brand-accent hover:underline cursor-pointer"
+              >
+                {showSubmitWork
+                  ? "Hide Deliverable Form"
+                  : "+ Submit Deliverable"}
+              </button>
+            )}
           </div>
 
           {/* Inline Deliverable Submission Form */}
@@ -354,37 +428,80 @@ export default function TaskSubmissionDrawer({
               onSubmit={handleSubmitWork}
               className="p-4 rounded-2xl bg-bg-app border border-brand-accent/40 space-y-4"
             >
-              <p className="text-xs font-bold text-text-primary">
-                Submit Finished Deliverable
-              </p>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <p className="text-xs font-bold text-text-primary">
+                  Submit Finished Deliverable
+                </p>
 
-              <div>
-                <label className="block text-[11px] font-bold text-gray-400 uppercase mb-1">
-                  Finished Video URL (Google Drive, Vimeo, Frame.io)
-                </label>
-                <input
-                  type="url"
-                  value={videoUrl}
-                  onChange={(e) => setVideoUrl(e.target.value)}
-                  placeholder="https://drive.google.com/file/d/final-cut/view"
-                  className="w-full h-10 px-3 rounded-xl border border-border-subtle text-xs font-mono outline-none bg-bg-surface focus:border-brand-accent"
-                />
+                <div className="flex items-center gap-1 p-1 rounded-xl bg-bg-surface border border-border-subtle text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setDeliverableMode("VIDEO_LINK")}
+                    className={`min-h-[36px] px-3 py-1 rounded-lg font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      deliverableMode === "VIDEO_LINK"
+                        ? "bg-brand-primary text-white"
+                        : "text-gray-400 hover:text-text-primary"
+                    }`}
+                  >
+                    <Video className="w-3.5 h-3.5" />
+                    <span>Video Link</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeliverableMode("DOCUMENT_FILE")}
+                    className={`min-h-[36px] px-3 py-1 rounded-lg font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      deliverableMode === "DOCUMENT_FILE"
+                        ? "bg-brand-primary text-white"
+                        : "text-gray-400 hover:text-text-primary"
+                    }`}
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Document Link</span>
+                  </button>
+                </div>
               </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-gray-400 uppercase mb-1">
-                  Or Upload Script / Deliverable Document (PDF, DOC, DOCX)
-                </label>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".pdf,.doc,.docx"
-                  onChange={(e) =>
-                    setUploadFile(e.target.files ? e.target.files[0] : null)
-                  }
-                  className="w-full text-xs text-gray-400 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-brand-primary file:text-white hover:file:bg-brand-accent hover:file:text-brand-primary cursor-pointer"
-                />
-              </div>
+              {deliverableMode === "VIDEO_LINK" ? (
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-400 uppercase mb-1">
+                    Finished Video URL (YouTube, Google Drive, Vimeo)
+                  </label>
+                  <input
+                    type="url"
+                    value={videoUrl}
+                    onChange={(e) => setVideoUrl(e.target.value)}
+                    placeholder="https://drive.google.com/file/d/final-cut/view"
+                    className="w-full h-11 px-3 rounded-xl border border-border-subtle text-xs font-mono text-text-primary outline-none bg-bg-surface focus:border-brand-accent"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-400 uppercase mb-1">
+                      Document Cloud URL (PDF, Script, Brief)
+                    </label>
+                    <input
+                      type="url"
+                      value={fileUrl}
+                      onChange={(e) => setFileUrl(e.target.value)}
+                      placeholder="https://cdn.example.com/uploads/final-script.pdf"
+                      className="w-full h-11 px-3 rounded-xl border border-border-subtle text-xs font-mono text-text-primary outline-none bg-bg-surface focus:border-brand-accent"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-400 uppercase mb-1">
+                      Document Filename
+                    </label>
+                    <input
+                      type="text"
+                      value={originalName}
+                      onChange={(e) => setOriginalName(e.target.value)}
+                      placeholder="final-script.pdf"
+                      className="w-full h-11 px-3 rounded-xl border border-border-subtle text-xs text-text-primary outline-none bg-bg-surface focus:border-brand-accent"
+                    />
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="block text-[11px] font-bold text-gray-400 uppercase mb-1">
@@ -395,7 +512,7 @@ export default function TaskSubmissionDrawer({
                   value={submissionNotes}
                   onChange={(e) => setSubmissionNotes(e.target.value)}
                   placeholder="e.g. Added Amharic subtitles and sound mix."
-                  className="w-full p-2.5 rounded-xl border border-border-subtle text-xs outline-none bg-bg-surface resize-none focus:border-brand-accent"
+                  className="w-full p-2.5 rounded-xl border border-border-subtle text-xs text-text-primary outline-none bg-bg-surface resize-none focus:border-brand-accent"
                 />
               </div>
 
@@ -403,16 +520,18 @@ export default function TaskSubmissionDrawer({
                 <button
                   type="button"
                   onClick={() => setShowSubmitWork(false)}
-                  className="px-3 py-1.5 rounded-lg border border-border-subtle text-xs font-semibold"
+                  className="min-h-[44px] px-4 py-2 rounded-xl border border-border-subtle text-xs font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmittingWork}
-                  className="px-4 py-1.5 rounded-lg bg-brand-primary text-white text-xs font-bold flex items-center gap-1.5"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-brand-primary text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
-                  {isSubmittingWork && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {isSubmittingWork && (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  )}
                   <span>Submit Deliverable</span>
                 </button>
               </div>
@@ -432,80 +551,88 @@ export default function TaskSubmissionDrawer({
                 No submissions received yet
               </p>
               <p className="text-[11px]">
-                The creator has not yet submitted final video links or deliverables.
+                The assigned creator has not yet submitted a video link or deliverable document.
               </p>
             </div>
           ) : (
             <div className="space-y-3">
-              {submissions.map((sub, idx) => (
-                <div
-                  key={sub.id}
-                  className="p-4 rounded-xl bg-bg-app border border-border-subtle space-y-2.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-text-primary">
-                      Version #{submissions.length - idx}
-                    </span>
-                    <span className="text-[11px] text-gray-400 font-mono">
-                      {new Date(sub.createdAt).toLocaleString()}
-                    </span>
+              {submissions.map((sub, idx) => {
+                const videoHref = sub.url || sub.videoUrl;
+                const versionLabel =
+                  sub.version ?? submissions.length - idx;
+
+                return (
+                  <div
+                    key={sub.id}
+                    className="p-4 rounded-xl bg-bg-app border border-border-subtle space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-text-primary">
+                        Version #{versionLabel}
+                      </span>
+                      <span className="text-[11px] text-gray-400 font-mono">
+                        {safeDateTime(sub.createdAt)}
+                      </span>
+                    </div>
+
+                    {videoHref && (
+                      <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-bg-surface border border-border-subtle">
+                        <span className="text-xs font-mono truncate max-w-[70%] text-text-primary">
+                          {videoHref}
+                        </span>
+                        <a
+                          href={videoHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[36px] px-2 text-xs font-bold text-brand-primary dark:text-brand-accent flex items-center gap-1 hover:underline shrink-0"
+                        >
+                          <span>Open Video</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
+                    )}
+
+                    {sub.fileUrl && (
+                      <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-bg-surface border border-border-subtle">
+                        <span className="text-xs font-mono truncate max-w-[70%] text-text-primary">
+                          {sub.originalName || "Document Deliverable"}
+                        </span>
+                        <a
+                          href={sub.fileUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[36px] px-2 text-xs font-bold text-brand-primary dark:text-brand-accent flex items-center gap-1 hover:underline shrink-0"
+                        >
+                          <span>Open File</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
+                    )}
+
+                    {sub.notes && (
+                      <p className="text-xs text-gray-500 dark:text-gray-400 bg-bg-surface p-2.5 rounded-lg border border-border-subtle">
+                        <span className="font-semibold text-text-primary">
+                          Notes:{" "}
+                        </span>
+                        {sub.notes}
+                      </p>
+                    )}
+
+                    {sub.adminFeedback && (
+                      <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 text-xs">
+                        <span className="font-bold">Admin Feedback: </span>
+                        {sub.adminFeedback}
+                      </div>
+                    )}
                   </div>
-
-                  {sub.videoUrl && (
-                    <div className="flex items-center justify-between p-2.5 rounded-lg bg-bg-surface border border-border-subtle">
-                      <span className="text-xs font-mono truncate max-w-[80%] text-text-primary">
-                        {sub.videoUrl}
-                      </span>
-                      <a
-                        href={sub.videoUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs font-bold text-brand-primary dark:text-brand-accent flex items-center gap-1 hover:underline"
-                      >
-                        <span>Open Video</span>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                    </div>
-                  )}
-
-                  {sub.fileUrl && (
-                    <div className="flex items-center justify-between p-2.5 rounded-lg bg-bg-surface border border-border-subtle">
-                      <span className="text-xs font-mono truncate max-w-[80%] text-text-primary">
-                        Document Deliverable
-                      </span>
-                      <a
-                        href={sub.fileUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs font-bold text-brand-primary dark:text-brand-accent flex items-center gap-1 hover:underline"
-                      >
-                        <span>Download</span>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                    </div>
-                  )}
-
-                  {sub.notes && (
-                    <p className="text-xs text-gray-500 dark:text-gray-400 bg-bg-surface p-2.5 rounded-lg border border-border-subtle">
-                      <span className="font-semibold text-text-primary">Notes: </span>
-                      {sub.notes}
-                    </p>
-                  )}
-
-                  {sub.adminFeedback && (
-                    <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 text-xs">
-                      <span className="font-bold">Admin Feedback: </span>
-                      {sub.adminFeedback}
-                    </div>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
 
         {/* Inline Request Revision Feedback Form */}
-        {showRevisionForm && (
+        {showRevisionForm && latestSubmission && (
           <form
             onSubmit={handleRejectWithFeedback}
             className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-3"
@@ -514,10 +641,10 @@ export default function TaskSubmissionDrawer({
               <AlertCircle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
               <div>
                 <p className="text-xs font-bold text-amber-700 dark:text-amber-300">
-                  Request Revisions from Staff Member
+                  Request Revisions from Creator
                 </p>
                 <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">
-                  Provide actionable feedback (e.g. timestamps, audio level adjustments, caption edits). Task turns Orange (REVISION).
+                  Provide actionable feedback (e.g. timestamps, audio levels, caption edits). Task will move to Revision.
                 </p>
               </div>
             </div>
@@ -534,7 +661,7 @@ export default function TaskSubmissionDrawer({
               <button
                 type="button"
                 onClick={() => setShowRevisionForm(false)}
-                className="px-3.5 py-1.5 rounded-lg border border-border-subtle text-xs font-semibold cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-border-subtle text-xs font-semibold cursor-pointer"
               >
                 Cancel
               </button>
@@ -542,7 +669,7 @@ export default function TaskSubmissionDrawer({
               <button
                 type="submit"
                 disabled={isSubmittingFeedback}
-                className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {isSubmittingFeedback ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -565,13 +692,14 @@ export default function TaskSubmissionDrawer({
             Close
           </button>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {task.status !== "APPROVED" && (
               <>
                 <button
                   type="button"
+                  disabled={!latestSubmission}
                   onClick={() => setShowRevisionForm(!showRevisionForm)}
-                  className="px-4 py-2.5 rounded-xl border border-amber-500/40 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 text-xs font-bold transition-colors cursor-pointer min-h-[44px] flex items-center gap-1.5"
+                  className="px-4 py-2.5 rounded-xl border border-amber-500/40 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 text-xs font-bold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px] flex items-center gap-1.5"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span>Request Revision</span>
@@ -579,8 +707,9 @@ export default function TaskSubmissionDrawer({
 
                 <button
                   type="button"
+                  disabled={!latestSubmission}
                   onClick={() => setShowApproveConfirm(true)}
-                  className="px-5 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold tracking-wide shadow-md transition-all cursor-pointer min-h-[44px] flex items-center gap-1.5"
+                  className="px-5 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold tracking-wide shadow-md transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px] flex items-center gap-1.5"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>Approve &amp; Add to Payroll</span>
@@ -589,7 +718,7 @@ export default function TaskSubmissionDrawer({
             )}
 
             {task.status === "APPROVED" && (
-              <div className="flex items-center gap-2 text-xs font-bold text-brand-primary dark:text-brand-accent bg-[#0B3B24]/10 dark:bg-[#0B3B24]/40 px-3.5 py-2 rounded-xl">
+              <div className="flex items-center gap-2 text-xs font-bold text-brand-primary dark:text-brand-accent bg-[#0B3B24]/10 dark:bg-[#0B3B24]/40 px-3.5 py-2 rounded-xl min-h-[44px]">
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Task Approved &amp; Locked to 10th Payroll</span>
               </div>
@@ -603,8 +732,8 @@ export default function TaskSubmissionDrawer({
         isOpen={showApproveConfirm}
         onClose={() => setShowApproveConfirm(false)}
         onConfirm={handleApprove}
-        title="Approve Deliverable &amp; Authorize Payout"
-        message={`Are you sure you want to approve "${task.title}"? This permanently marks the deliverable approved and schedules a $${Number(rateDisplay).toFixed(2)} USD payout for ${assigneeDisplay} in the upcoming payroll cycle.`}
+        title="Approve Deliverable & Authorize Payout"
+        message={`Are you sure you want to approve "${task.title}"? This marks the deliverable approved and schedules a $${rateDisplay.toFixed(2)} USD payout for ${assigneeDisplay} in the upcoming payroll cycle.`}
         warningNote="Once approved, the task rate is locked and added to the 10th-of-month cycle summary."
         confirmText="Approve & Lock Payroll"
         confirmVariant="warning"

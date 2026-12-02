@@ -28,16 +28,26 @@ export default function ServiceDrawer({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    if (serviceToEdit) {
-      setCode(serviceToEdit.code || "");
-      setName(serviceToEdit.name || "");
-      setIsActive(serviceToEdit.isActive ?? true);
-    } else {
-      setCode("");
-      setName("");
-      setIsActive(true);
-    }
-    setFieldErrors({});
+    if (!isOpen) return;
+    let cancelled = false;
+
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      if (serviceToEdit) {
+        setCode(serviceToEdit.code || "");
+        setName(serviceToEdit.name || "");
+        setIsActive(serviceToEdit.isActive ?? true);
+      } else {
+        setCode("");
+        setName("");
+        setIsActive(true);
+      }
+      setFieldErrors({});
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [serviceToEdit, isOpen]);
 
   const validate = () => {

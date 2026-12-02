@@ -340,6 +340,7 @@ export interface Task {
   isUrgent?: boolean;
   status: TaskStatus;
   deadline?: string;
+  approvedAt?: string | null;
   rateLockedUsd?: number;
   defaultRateUsd?: number;
   createdAt: string;
@@ -366,26 +367,44 @@ export interface CreateTaskDto {
   isUrgent?: boolean;
 }
 
-export interface SubmitLinkDto {
+export type UpdateTaskDto = Partial<CreateTaskDto>;
+
+export interface CreateLinkSubmissionDto {
   url: string;
   notes?: string;
 }
 
-export interface RejectTaskDto {
+export interface CreateFileSubmissionDto {
+  fileKey: string;
+  fileUrl: string;
+  originalName: string;
+  notes?: string;
+}
+
+export interface RejectSubmissionDto {
   adminFeedback: string;
 }
 
+export type SubmitLinkDto = CreateLinkSubmissionDto;
+export type RejectTaskDto = RejectSubmissionDto;
+
 // ==========================================
-// 10. TASK SUBMISSIONS (SWAGGER SPEC)
+// 10. TASK SUBMISSIONS
 // ==========================================
+
+export type DeliverableType = "VIDEO_LINK" | "DOCUMENT_FILE";
 
 export interface TaskSubmission {
   id: string;
   taskId: string;
   userId?: string;
+  version?: number;
+  deliverableType?: DeliverableType;
+  url?: string;
   videoUrl?: string;
   fileUrl?: string;
   fileKey?: string;
+  originalName?: string;
   notes?: string;
   adminFeedback?: string;
   status?: TaskStatus | string;
@@ -393,6 +412,7 @@ export interface TaskSubmission {
   updatedAt?: string;
   task?: Task;
   user?: UserResponseDto;
+  submittedBy?: UserResponseDto;
 }
 
 export interface CreateTaskSubmissionDto {

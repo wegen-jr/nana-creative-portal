@@ -1,68 +1,98 @@
 import apiClient from "./apiClient";
 import {
-  AddSubmissionFeedbackDto,
-  CreateTaskSubmissionDto,
+  CreateFileSubmissionDto,
+  CreateLinkSubmissionDto,
+  DeliverableType,
+  RejectSubmissionDto,
   TaskSubmission,
 } from "@/types/api.types";
+import { unwrapItem, unwrapList } from "@/utils/apiHelpers";
 
 /**
- * Task Submissions Service strictly consuming Swagger /task-submissions endpoints:
- * - POST /task-submissions/{taskId} (submit work via upload or videoUrl)
- * - GET /task-submissions/task/{taskId} (get all versioned submissions for a task)
- * - PATCH /task-submissions/{id}/feedback (add revision feedback & trigger REVISION status)
+ * Task Submissions Service aligned with live /tasks/{taskId}/submissions endpoints:
+ * - GET /tasks/{taskId}/submissions
+ * - GET /tasks/{taskId}/submissions/{id}
+ * - POST /tasks/{taskId}/submissions/link
+ * - POST /tasks/{taskId}/submissions/file
+ * - PATCH /tasks/{taskId}/submissions/{id}/approve
+ * - PATCH /tasks/{taskId}/submissions/{id}/reject
  */
 export const taskSubmissionService = {
-  /**
-   * Submit work for a specific task
-   */
-  async createSubmission(
+  async getSubmissionsByTaskId(
     taskId: string,
-    data: FormData | CreateTaskSubmissionDto
-  ): Promise<TaskSubmission> {
-    let formData: FormData;
-    if (data instanceof FormData) {
-      formData = data;
-    } else {
-      formData = new FormData();
-      if (data.file) formData.append("file", data.file);
-      if (data.videoUrl) formData.append("videoUrl", data.videoUrl.trim());
-      if (data.notes) formData.append("notes", data.notes.trim());
-    }
-
-    const response = await apiClient.post<TaskSubmission>(
-      `/task-submissions/${taskId}`,
-      formData,
+    deliverableType?: DeliverableType
+  ): Promise<TaskSubmission[]> {
+    const response = await apiClient.get<unknown>(
+      `/tasks/${taskId}/submissions`,
       {
-        headers: {
-          "Content-Type": "multipart/form-data",
-        },
+        params: deliverableType ? { deliverableType } : undefined,
       }
     );
-    return response.data;
+    return unwrapList<TaskSubmission>(response.data);
   },
 
-  /**
-   * Get versioned submission history for a task (newest first)
-   */
-  async getSubmissionsByTaskId(taskId: string): Promise<TaskSubmission[]> {
-    const response = await apiClient.get<TaskSubmission[]>(
-      `/task-submissions/task/${taskId}`
-    );
-    return Array.isArray(response.data) ? response.data : [];
-  },
-
-  /**
-   * Add revision feedback to a submission and mark task for REVISION (Admin only)
-   */
-  async addFeedback(
-    submissionId: string,
-    dto: AddSubmissionFeedbackDto
+  async getSubmissionById(
+    taskId: string,
+    submissionId: string
   ): Promise<TaskSubmission> {
-    const response = await apiClient.patch<TaskSubmission>(
-      `/task-submissions/${submissionId}/feedback`,
-      dto
+    const response = await apiClient.get<unknown>(
+      `/tasks/${taskId}/submissions/${submissionId}`
     );
-    return response.data;
+    return unwrapItem<TaskSubmission>(response.data);
+  },
+
+  async submitLink(
+    taskId: string,
+    dto: CreateLinkSubmissionDto
+  ): Promise<TaskSubmission> {
+    const response = await apiClient.post<unknown>(
+      `/tasks/${taskId}/submissions/link`,
+      {
+        url: dto.url.trim(),
+        notes: dto.notes?.trim() || undefined,
+      }
+    );
+    return unwrapItem<TaskSubmission>(response.data);
+  },
+
+  async submitFile(
+    taskId: string,
+    dto: CreateFileSubmissionDto
+  ): Promise<TaskSubmission> {
+    const response = await apiClient.post<unknown>(
+      `/tasks/${taskId}/submissions/file`,
+      {
+        fileKey: dto.fileKey.trim(),
+        fileUrl: dto.fileUrl.trim(),
+        originalName: dto.originalName.trim(),
+        notes: dto.notes?.trim() || undefined,
+      }
+    );
+    return unwrapItem<TaskSubmission>(response.data);
+  },
+
+  async approveSubmission(
+    taskId: string,
+    submissionId: string
+  ): Promise<unknown> {
+    const response = await apiClient.patch<unknown>(
+      `/tasks/${taskId}/submissions/${submissionId}/approve`
+    );
+    return unwrapItem<unknown>(response.data);
+  },
+
+  async rejectSubmission(
+    taskId: string,
+    submissionId: string,
+    dto: RejectSubmissionDto
+  ): Promise<unknown> {
+    const response = await apiClient.patch<unknown>(
+      `/tasks/${taskId}/submissions/${submissionId}/reject`,
+      {
+        adminFeedback: dto.adminFeedback.trim(),
+      }
+    );
+    return unwrapItem<unknown>(response.data);
   },
 };
 

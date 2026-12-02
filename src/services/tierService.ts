@@ -1,26 +1,27 @@
 import apiClient from "./apiClient";
 import serviceDepartmentService from "./serviceDepartmentService";
 import { CreateServiceTierDto, ServiceTier } from "@/types/api.types";
+import { safeNumber, unwrapItem } from "@/utils/apiHelpers";
 
 /**
- * Service Tier Service consuming Swagger /services/{id}/tiers and /services/tiers/{tierId}/status endpoints:
- * - GET: Aggregated across live /services with relational parent metadata
- * - POST /services/{id}/tiers (Add a new pricing tier to a service)
- * - PATCH /services/tiers/{tierId}/status (Toggle isActive status)
+ * Service Tier Service consuming /services/{id}/tiers and /services/tiers/{tierId}/status endpoints.
  */
 export const tierService = {
-  /**
-   * Fetch all pricing tiers aggregated with parent service details directly from live services
-   */
   async getAllTiers(includeInactive = true): Promise<ServiceTier[]> {
     const services = await serviceDepartmentService.getAllServices(includeInactive);
     const flattenedTiers: ServiceTier[] = [];
 
-    for (const s of services) {
-      const tiersList = s.tiers || s.pricingTiers || [];
+    for (const s of Array.isArray(services) ? services : []) {
+      const tiersList = Array.isArray(s.tiers)
+        ? s.tiers
+        : Array.isArray(s.pricingTiers)
+        ? s.pricingTiers
+        : [];
       for (const t of tiersList) {
         flattenedTiers.push({
           ...t,
+          defaultRateUsd: safeNumber(t.defaultRateUsd),
+          isActive: t.isActive ?? true,
           serviceId: s.id,
           serviceName: s.name,
           serviceCode: s.code,
@@ -31,38 +32,40 @@ export const tierService = {
     return flattenedTiers;
   },
 
-  /**
-   * Add a new pricing tier to a parent service
-   */
   async createTier(
     serviceId: string,
     dto: CreateServiceTierDto
   ): Promise<ServiceTier> {
-    const response = await apiClient.post<ServiceTier>(
+    const response = await apiClient.post<unknown>(
       `/services/${serviceId}/tiers`,
       {
         name: dto.name.trim(),
-        defaultRateUsd: Number(dto.defaultRateUsd),
+        defaultRateUsd: safeNumber(dto.defaultRateUsd),
       }
     );
-    return response.data;
+    const item = unwrapItem<ServiceTier>(response.data);
+    return {
+      ...item,
+      defaultRateUsd: safeNumber(item?.defaultRateUsd, safeNumber(dto.defaultRateUsd)),
+    };
   },
 
-  /**
-   * Toggle tier active/inactive status
-   */
   async toggleTierStatus(
     tierId: string,
     isActive: boolean
   ): Promise<ServiceTier> {
-    const response = await apiClient.patch<ServiceTier>(
+    const response = await apiClient.patch<unknown>(
       `/services/tiers/${tierId}/status`,
       null,
       {
         params: { isActive },
       }
     );
-    return response.data;
+    const item = unwrapItem<ServiceTier>(response.data);
+    return {
+      ...item,
+      defaultRateUsd: safeNumber(item?.defaultRateUsd),
+    };
   },
 };
 

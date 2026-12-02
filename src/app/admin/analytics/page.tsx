@@ -1,36 +1,51 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import { RefreshCw, TrendingUp } from "lucide-react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { RefreshCw } from "lucide-react";
 import AwaitingIntegration from "@/components/common/AwaitingIntegration";
 import { analyticsService } from "@/services/analyticsService";
 import { TikTokAnalytics } from "@/types/api.types";
 import { useToast } from "@/contexts/ToastContext";
+import { safeNumber } from "@/utils/apiHelpers";
 
 export default function TikTokAnalyticsPage() {
   const toast = useToast();
-  const [analytics, setAnalytics] = useState<TikTokAnalytics | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [isPinging, setIsPinging] = useState(false);
+  const mountedRef = useRef(true);
 
-  const checkAnalyticsEndpoint = useCallback(async () => {
-    setIsPinging(true);
-    try {
-      const data = await analyticsService.getTikTokAnalytics();
-      setAnalytics(data);
-      if (data) {
-        toast.success("TikTok analytics updated", 200);
+  const [analytics, setAnalytics] = useState<TikTokAnalytics | null>(null);
+  const [isPinging, setIsPinging] = useState(true);
+
+  const checkAnalyticsEndpoint = useCallback(
+    async (showToastOnSuccess = false) => {
+      setIsPinging(true);
+      try {
+        const data = await analyticsService.getTikTokAnalytics();
+        if (!mountedRef.current) return;
+        setAnalytics(data);
+        if (data && showToastOnSuccess) {
+          toast.success("TikTok analytics updated");
+        }
+      } catch {
+        // Handled cleanly via AwaitingIntegration fallback
+      } finally {
+        if (mountedRef.current) {
+          setIsPinging(false);
+        }
       }
-    } catch {
-      // Pending backend implementation
-    } finally {
-      setLoading(false);
-      setIsPinging(false);
-    }
-  }, [toast]);
+    },
+    [toast]
+  );
 
   useEffect(() => {
-    checkAnalyticsEndpoint();
+    mountedRef.current = true;
+    void Promise.resolve().then(() => {
+      if (mountedRef.current) {
+        void checkAnalyticsEndpoint(false);
+      }
+    });
+    return () => {
+      mountedRef.current = false;
+    };
   }, [checkAnalyticsEndpoint]);
 
   return (
@@ -53,9 +68,10 @@ export default function TikTokAnalyticsPage() {
         </div>
 
         <button
-          onClick={checkAnalyticsEndpoint}
+          type="button"
+          onClick={() => void checkAnalyticsEndpoint(true)}
           disabled={isPinging}
-          className="p-3 rounded-xl border border-border-subtle text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-colors flex items-center gap-2 text-xs font-bold cursor-pointer disabled:opacity-50 self-start sm:self-auto"
+          className="min-h-[44px] p-3 rounded-xl border border-border-subtle text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-colors flex items-center gap-2 text-xs font-bold cursor-pointer disabled:opacity-50 self-start sm:self-auto"
           title="Refresh Analytics"
         >
           <RefreshCw
@@ -65,27 +81,28 @@ export default function TikTokAnalyticsPage() {
         </button>
       </div>
 
-      {/* If live data exists, render metrics; otherwise render clean minimalist empty state */}
       {analytics ? (
         <div className="bg-bg-surface rounded-2xl border border-border-subtle p-6 shadow-sm">
-          <p className="text-sm font-bold text-text-primary">Performance Overview</p>
+          <p className="text-sm font-bold text-text-primary">
+            Performance Overview
+          </p>
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="p-4 rounded-xl bg-bg-app border border-border-subtle">
               <span className="text-xs text-gray-400">Total Views</span>
               <p className="text-xl font-bold text-text-primary mt-1">
-                {analytics.totalViews?.toLocaleString() || 0}
+                {safeNumber(analytics.totalViews).toLocaleString()}
               </p>
             </div>
             <div className="p-4 rounded-xl bg-bg-app border border-border-subtle">
               <span className="text-xs text-gray-400">Total Followers</span>
               <p className="text-xl font-bold text-text-primary mt-1">
-                {analytics.totalFollowers?.toLocaleString() || 0}
+                {safeNumber(analytics.totalFollowers).toLocaleString()}
               </p>
             </div>
             <div className="p-4 rounded-xl bg-bg-app border border-border-subtle">
               <span className="text-xs text-gray-400">Engagement Rate</span>
               <p className="text-xl font-bold text-text-primary mt-1">
-                {analytics.engagementRate || 0}%
+                {safeNumber(analytics.engagementRate)}%
               </p>
             </div>
           </div>
@@ -94,7 +111,7 @@ export default function TikTokAnalyticsPage() {
         <AwaitingIntegration
           moduleName="TikTok Creator Analytics"
           description="Audience reach and creator performance analytics are currently in development and will be available in an upcoming release."
-          onRefresh={checkAnalyticsEndpoint}
+          onRefresh={() => void checkAnalyticsEndpoint(true)}
           isRefreshing={isPinging}
         />
       )}

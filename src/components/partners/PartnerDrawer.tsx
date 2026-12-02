@@ -11,6 +11,7 @@ import {
 } from "@/types/api.types";
 import { partnerService } from "@/services/partnerService";
 import { useToast } from "@/contexts/ToastContext";
+import { extractErrorMessage } from "@/utils/apiHelpers";
 
 interface PartnerDrawerProps {
   isOpen: boolean;
@@ -38,26 +39,36 @@ export default function PartnerDrawer({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (partnerToEdit) {
-      setName(partnerToEdit.name);
-      setContactEmail(partnerToEdit.contactEmail);
-      setTier(partnerToEdit.tier);
-      setStatus(partnerToEdit.status);
-      setTiktokHandle(partnerToEdit.tiktokHandle || "");
-      setInstagramHandle(partnerToEdit.instagramHandle || "");
-      setTotalViews(partnerToEdit.totalViews || 0);
-      setCampaignCount(partnerToEdit.campaignCount || 0);
-    } else {
-      setName("");
-      setContactEmail("");
-      setTier("Platinum");
-      setStatus("Active");
-      setTiktokHandle("");
-      setInstagramHandle("");
-      setTotalViews(0);
-      setCampaignCount(0);
-    }
-    setError(null);
+    if (!isOpen) return;
+    let cancelled = false;
+
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      if (partnerToEdit) {
+        setName(partnerToEdit.name || "");
+        setContactEmail(partnerToEdit.contactEmail || "");
+        setTier(partnerToEdit.tier || "Platinum");
+        setStatus(partnerToEdit.status || "Active");
+        setTiktokHandle(partnerToEdit.tiktokHandle || "");
+        setInstagramHandle(partnerToEdit.instagramHandle || "");
+        setTotalViews(partnerToEdit.totalViews || 0);
+        setCampaignCount(partnerToEdit.campaignCount || 0);
+      } else {
+        setName("");
+        setContactEmail("");
+        setTier("Platinum");
+        setStatus("Active");
+        setTiktokHandle("");
+        setInstagramHandle("");
+        setTotalViews(0);
+        setCampaignCount(0);
+      }
+      setError(null);
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [partnerToEdit, isOpen]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -72,43 +83,41 @@ export default function PartnerDrawer({
 
     try {
       const payload: CreatePartnerDto = {
-        name,
-        contactEmail,
+        name: name.trim(),
+        contactEmail: contactEmail.trim(),
         tier,
         status,
-        tiktokHandle: tiktokHandle ? (tiktokHandle.startsWith("@") ? tiktokHandle : `@${tiktokHandle}`) : undefined,
-        instagramHandle: instagramHandle ? (instagramHandle.startsWith("@") ? instagramHandle : `@${instagramHandle}`) : undefined,
+        tiktokHandle: tiktokHandle
+          ? tiktokHandle.startsWith("@")
+            ? tiktokHandle
+            : `@${tiktokHandle}`
+          : undefined,
+        instagramHandle: instagramHandle
+          ? instagramHandle.startsWith("@")
+            ? instagramHandle
+            : `@${instagramHandle}`
+          : undefined,
         totalViews: Number(totalViews) || 0,
         campaignCount: Number(campaignCount) || 0,
       };
 
       if (partnerToEdit) {
         await partnerService.updatePartner(partnerToEdit.id, payload);
-        toast.success("Partner updated successfully", 200);
+        toast.success("Partner updated successfully");
       } else {
         await partnerService.createPartner(payload);
-        toast.success("Partner registered successfully", 201);
+        toast.success("Partner registered successfully");
       }
 
       onSuccess();
       onClose();
     } catch (err: unknown) {
-      const axiosErr = err as {
-        response?: {
-          status?: number;
-          data?: { message?: string | string[]; error?: string };
-        };
-        message?: string;
-      };
-      const statusCode = axiosErr.response?.status || 400;
-      const rawMsg =
-        axiosErr.response?.data?.message ||
-        axiosErr.response?.data?.error ||
-        axiosErr.message ||
-        "Failed to save partner to API.";
-      const errorString = Array.isArray(rawMsg) ? rawMsg.join(", ") : String(rawMsg);
+      const errorString = extractErrorMessage(
+        err,
+        "Failed to save partner details."
+      );
       setError(errorString);
-      toast.error(errorString, statusCode);
+      toast.error(errorString);
     } finally {
       setIsSubmitting(false);
     }
@@ -120,7 +129,7 @@ export default function PartnerDrawer({
       onClose={onClose}
       title={partnerToEdit ? "Edit Partner Profile" : "Register Brand Partner"}
       subtitle="Register and manage talent partnerships and brand collaborations"
-      widthClass="w-full sm:max-w-xl md:max-w-2xl lg:max-w-[42vw]"
+      widthClass="sm:max-w-xl md:max-w-2xl lg:max-w-[42vw]"
     >
       <form onSubmit={handleSubmit} className="space-y-6">
         {error && (
@@ -176,10 +185,18 @@ export default function PartnerDrawer({
               onChange={(e) => setTier(e.target.value as PartnerTier)}
               className="w-full h-12 px-3 rounded-xl border border-border-subtle focus:border-brand-accent outline-none text-sm font-semibold text-text-primary bg-bg-app cursor-pointer"
             >
-              <option value="Platinum">Platinum (Flagship)</option>
-              <option value="Gold">Gold (Core)</option>
-              <option value="Silver">Silver (Rising)</option>
-              <option value="Creator">Creator (Independent)</option>
+              <option value="Platinum" className="bg-bg-surface text-text-primary">
+                Platinum (Flagship)
+              </option>
+              <option value="Gold" className="bg-bg-surface text-text-primary">
+                Gold (Core)
+              </option>
+              <option value="Silver" className="bg-bg-surface text-text-primary">
+                Silver (Rising)
+              </option>
+              <option value="Creator" className="bg-bg-surface text-text-primary">
+                Creator (Independent)
+              </option>
             </select>
           </div>
 
@@ -192,10 +209,18 @@ export default function PartnerDrawer({
               onChange={(e) => setStatus(e.target.value as PartnerStatus)}
               className="w-full h-12 px-3 rounded-xl border border-border-subtle focus:border-brand-accent outline-none text-sm font-semibold text-text-primary bg-bg-app cursor-pointer"
             >
-              <option value="Active">Active</option>
-              <option value="Pending">Pending Review</option>
-              <option value="Review">In Negotiation</option>
-              <option value="Archived">Archived</option>
+              <option value="Active" className="bg-bg-surface text-text-primary">
+                Active
+              </option>
+              <option value="Pending" className="bg-bg-surface text-text-primary">
+                Pending Review
+              </option>
+              <option value="Review" className="bg-bg-surface text-text-primary">
+                In Negotiation
+              </option>
+              <option value="Archived" className="bg-bg-surface text-text-primary">
+                Archived
+              </option>
             </select>
           </div>
         </div>
@@ -244,7 +269,7 @@ export default function PartnerDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2.5 rounded-xl border border-border-subtle text-xs font-bold text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-colors cursor-pointer"
+            className="min-h-[44px] px-5 py-2.5 rounded-xl border border-border-subtle text-xs font-bold text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-colors cursor-pointer"
           >
             Cancel
           </button>
@@ -252,7 +277,7 @@ export default function PartnerDrawer({
           <button
             type="submit"
             disabled={isSubmitting}
-            className="px-6 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary font-bold text-xs tracking-wide shadow-lg hover:shadow-xl transition-all duration-300 flex items-center gap-2 cursor-pointer disabled:opacity-75"
+            className="min-h-[44px] px-6 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary font-bold text-xs tracking-wide shadow-lg hover:shadow-xl transition-all duration-300 flex items-center gap-2 cursor-pointer disabled:opacity-75"
           >
             {isSubmitting ? (
               <>

@@ -1,7 +1,15 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Loader2, DollarSign, Tag, Briefcase, Plus, AlertCircle, CheckCircle2 } from "lucide-react";
+import {
+  Loader2,
+  DollarSign,
+  Tag,
+  Briefcase,
+  Plus,
+  AlertCircle,
+  CheckCircle2,
+} from "lucide-react";
 import SlidingDrawer from "@/components/common/SlidingDrawer";
 import { ServiceDepartment } from "@/types/api.types";
 import serviceDepartmentService from "@/services/serviceDepartmentService";
@@ -34,29 +42,39 @@ export default function TierDrawer({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    if (isOpen) {
+    if (!isOpen) return;
+    let cancelled = false;
+
+    const fetchServices = async () => {
       setName("");
       setDefaultRateUsd("");
       setServiceId(preselectedServiceId || "");
       setFieldErrors({});
+      setLoadingServices(true);
 
-      const fetchServices = async () => {
-        setLoadingServices(true);
-        try {
-          const list = await serviceDepartmentService.getAllServices(true);
-          setServices(list);
-          if (!preselectedServiceId && list.length > 0) {
-            setServiceId(list[0].id);
-          }
-        } catch (err: unknown) {
+      try {
+        const list = await serviceDepartmentService.getAllServices(true);
+        if (cancelled) return;
+        setServices(list);
+        if (!preselectedServiceId && list.length > 0) {
+          setServiceId(list[0].id);
+        }
+      } catch (err: unknown) {
+        if (!cancelled) {
           toast.handleApiError(err);
-        } finally {
+        }
+      } finally {
+        if (!cancelled) {
           setLoadingServices(false);
         }
-      };
+      }
+    };
 
-      fetchServices();
-    }
+    void fetchServices();
+
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, preselectedServiceId, toast]);
 
   const validate = () => {
@@ -73,8 +91,9 @@ export default function TierDrawer({
     }
 
     const rateNum = parseFloat(defaultRateUsd);
-    if (!defaultRateUsd || isNaN(rateNum) || rateNum <= 0) {
-      errors.defaultRateUsd = "Please provide a valid default rate in USD (> 0).";
+    if (!defaultRateUsd || Number.isNaN(rateNum) || rateNum <= 0) {
+      errors.defaultRateUsd =
+        "Please provide a valid default rate in USD (> 0).";
     }
 
     setFieldErrors(errors);
@@ -91,7 +110,7 @@ export default function TierDrawer({
         name: name.trim(),
         defaultRateUsd: parseFloat(defaultRateUsd),
       });
-      toast.success(`Pricing tier "${name.trim()}" added successfully`, 201);
+      toast.success(`Pricing tier "${name.trim()}" added successfully`);
       onSuccess();
       onClose();
     } catch (err: unknown) {
@@ -109,7 +128,6 @@ export default function TierDrawer({
       subtitle="Bind a complexity deliverable tier and lock in its baseline payout rate."
     >
       <form onSubmit={handleSubmit} className="space-y-6">
-        {/* If no services exist */}
         {!loadingServices && services.length === 0 ? (
           <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 space-y-3">
             <div className="flex items-start gap-3">
@@ -117,7 +135,7 @@ export default function TierDrawer({
               <div>
                 <p className="text-xs font-bold">No Service Departments Found</p>
                 <p className="text-[11px] mt-0.5 leading-relaxed">
-                  Tiers must belong to a parent service department. You need to create a service first before defining pricing tiers.
+                  Tiers must belong to a parent service department. Create a service first before defining pricing tiers.
                 </p>
               </div>
             </div>
@@ -128,7 +146,7 @@ export default function TierDrawer({
                   onClose();
                   onRequestCreateService();
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-primary text-white hover:bg-brand-accent hover:text-brand-primary text-xs font-bold transition-colors cursor-pointer"
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-primary text-white hover:bg-brand-accent hover:text-brand-primary text-xs font-bold transition-colors cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Create Service Now</span>
@@ -136,7 +154,6 @@ export default function TierDrawer({
             )}
           </div>
         ) : (
-          /* Parent Service Selector */
           <div>
             <label className="block text-xs font-bold text-text-primary uppercase tracking-wider mb-2">
               Parent Service Department <span className="text-red-500">*</span>
@@ -147,25 +164,40 @@ export default function TierDrawer({
                 value={serviceId}
                 onChange={(e) => {
                   setServiceId(e.target.value);
-                  if (fieldErrors.serviceId) setFieldErrors((prev) => ({ ...prev, serviceId: "" }));
+                  if (fieldErrors.serviceId)
+                    setFieldErrors((prev) => ({ ...prev, serviceId: "" }));
                 }}
                 disabled={loadingServices}
-                className={`w-full h-11 pl-10 pr-8 rounded-xl border text-xs font-semibold outline-none bg-bg-app transition-all appearance-none cursor-pointer ${
+                className={`w-full h-11 pl-10 pr-8 rounded-xl border text-xs font-semibold text-text-primary outline-none bg-bg-app transition-all appearance-none cursor-pointer ${
                   fieldErrors.serviceId
                     ? "border-red-500 focus:ring-1 focus:ring-red-500"
                     : "border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
                 }`}
               >
                 {loadingServices ? (
-                  <option value="">Loading live services...</option>
+                  <option
+                    value=""
+                    className="bg-bg-surface text-text-primary"
+                  >
+                    Loading services...
+                  </option>
                 ) : (
                   <>
-                    <option value="" disabled>
+                    <option
+                      value=""
+                      disabled
+                      className="bg-bg-surface text-text-primary"
+                    >
                       Select department...
                     </option>
                     {services.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.code}) {!s.isActive ? "— [Inactive]" : ""}
+                      <option
+                        key={s.id}
+                        value={s.id}
+                        className="bg-bg-surface text-text-primary"
+                      >
+                        {s.name} ({s.code}){" "}
+                        {!s.isActive ? "— [Inactive]" : ""}
                       </option>
                     ))}
                   </>
@@ -173,7 +205,9 @@ export default function TierDrawer({
               </select>
             </div>
             {fieldErrors.serviceId ? (
-              <p className="text-[11px] text-red-500 mt-1.5 font-medium">{fieldErrors.serviceId}</p>
+              <p className="text-[11px] text-red-500 mt-1.5 font-medium">
+                {fieldErrors.serviceId}
+              </p>
             ) : (
               <p className="text-[11px] text-gray-400 mt-1.5">
                 The service department that offers this deliverable tier.
@@ -194,10 +228,11 @@ export default function TierDrawer({
               value={name}
               onChange={(e) => {
                 setName(e.target.value);
-                if (fieldErrors.name) setFieldErrors((prev) => ({ ...prev, name: "" }));
+                if (fieldErrors.name)
+                  setFieldErrors((prev) => ({ ...prev, name: "" }));
               }}
               placeholder="e.g. Standard Reel, Hook Reel, 4K Master"
-              className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-semibold outline-none bg-bg-app transition-all placeholder:text-gray-400 ${
+              className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-semibold text-text-primary outline-none bg-bg-app transition-all placeholder:text-gray-400 ${
                 fieldErrors.name
                   ? "border-red-500 focus:ring-1 focus:ring-red-500"
                   : "border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
@@ -205,7 +240,9 @@ export default function TierDrawer({
             />
           </div>
           {fieldErrors.name ? (
-            <p className="text-[11px] text-red-500 mt-1.5 font-medium">{fieldErrors.name}</p>
+            <p className="text-[11px] text-red-500 mt-1.5 font-medium">
+              {fieldErrors.name}
+            </p>
           ) : (
             <p className="text-[11px] text-gray-400 mt-1.5">
               Deliverable complexity title (e.g. Standard Reel, Motion Graphics).
@@ -227,10 +264,11 @@ export default function TierDrawer({
               value={defaultRateUsd}
               onChange={(e) => {
                 setDefaultRateUsd(e.target.value);
-                if (fieldErrors.defaultRateUsd) setFieldErrors((prev) => ({ ...prev, defaultRateUsd: "" }));
+                if (fieldErrors.defaultRateUsd)
+                  setFieldErrors((prev) => ({ ...prev, defaultRateUsd: "" }));
               }}
               placeholder="e.g. 15.00"
-              className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-mono font-bold outline-none bg-bg-app transition-all placeholder:font-sans placeholder:font-normal placeholder:text-gray-400 ${
+              className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-mono font-bold text-text-primary outline-none bg-bg-app transition-all placeholder:font-sans placeholder:font-normal placeholder:text-gray-400 ${
                 fieldErrors.defaultRateUsd
                   ? "border-red-500 focus:ring-1 focus:ring-red-500"
                   : "border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
@@ -238,7 +276,9 @@ export default function TierDrawer({
             />
           </div>
           {fieldErrors.defaultRateUsd ? (
-            <p className="text-[11px] text-red-500 mt-1.5 font-medium">{fieldErrors.defaultRateUsd}</p>
+            <p className="text-[11px] text-red-500 mt-1.5 font-medium">
+              {fieldErrors.defaultRateUsd}
+            </p>
           ) : (
             <p className="text-[11px] text-gray-400 mt-1.5">
               Baseline creator/editor payout rate in USD locked onto tasks at creation.

@@ -1,10 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
-import { Eye, EyeOff, Loader2, AlertCircle, ShieldCheck, Sparkles } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  Loader2,
+  AlertCircle,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
 
@@ -14,30 +21,64 @@ const CinematicCanvas = dynamic(() => import("./CinematicCanvas"), {
 
 export default function LuxuryLogin() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, mounted, loading, isAuthenticated } = useAuth();
   const toast = useToast();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [redirectTarget, setRedirectTarget] = useState<string>("/admin");
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      const params = new URLSearchParams(window.location.search);
+      const reason = params.get("reason");
+      const nextPath = params.get("redirect");
+
+      if (nextPath && nextPath.startsWith("/admin")) {
+        setRedirectTarget(nextPath);
+      }
+
+      if (reason === "session_expired") {
+        setSessionNotice("Your session has expired. Please sign in again.");
+        return;
+      }
+
+      if (mounted && !loading && isAuthenticated) {
+        router.replace(
+          nextPath && nextPath.startsWith("/admin") ? nextPath : "/admin"
+        );
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mounted, loading, isAuthenticated, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    setSessionNotice(null);
     setIsSubmitting(true);
 
     try {
-      await login({ email, password });
-      toast.success("Welcome back to Nana Creative", 200);
-      router.push("/admin");
+      await login({ email: email.trim(), password });
+      toast.success("Welcome back to Nana Creative");
+      router.replace(redirectTarget);
     } catch (err: unknown) {
       const errString =
-        (err as Error).message ||
-        "Invalid email or password. Please verify your credentials.";
+        err instanceof Error && err.message
+          ? err.message
+          : "Invalid email or password. Please verify your credentials.";
       setErrorMessage(errString);
-      toast.error(errString, 401);
+      toast.error(errString);
     } finally {
       setIsSubmitting(false);
     }
@@ -46,10 +87,10 @@ export default function LuxuryLogin() {
   return (
     <div
       suppressHydrationWarning
-      className="min-h-screen w-full flex flex-col lg:flex-row bg-[#08101A] text-[#F7F9F8]"
+      className="min-h-screen w-full flex flex-col lg:flex-row bg-bg-app text-text-primary"
     >
       {/* LEFT COLUMN: Visual Brand Showcase (Desktop only, hidden on mobile) */}
-      <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden flex-col justify-between p-12 xl:p-16 border-r border-[#0B3B24]/40">
+      <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden flex-col justify-between p-12 xl:p-16 border-r border-[#0B3B24]/40 bg-[#08101A] text-[#F7F9F8]">
         {/* Full-Bleed 3D Digital Growth Particle Wave */}
         <CinematicCanvas />
 
@@ -101,12 +142,12 @@ export default function LuxuryLogin() {
       </div>
 
       {/* RIGHT COLUMN / MOBILE COLUMN: Clean Login Form */}
-      <div className="flex-1 flex flex-col items-center justify-center p-6 sm:p-10 lg:p-16 relative z-10 min-h-screen lg:min-h-0 bg-bg-app lg:bg-[#08101A]">
-        {/* Mobile atmospheric background glow */}
+      <div className="flex-1 flex flex-col items-center justify-center p-6 sm:p-10 lg:p-16 relative z-10 min-h-screen lg:min-h-0 bg-bg-app text-text-primary">
+        {/* Atmospheric background glow */}
         <div className="lg:hidden absolute inset-0 bg-radial-gradient from-[#0B3B24]/20 via-transparent to-transparent pointer-events-none" />
 
         <div className="w-full max-w-md mx-auto">
-          {/* Brand Centerpiece (Always visible on mobile & desktop) */}
+          {/* Brand Centerpiece */}
           <div className="flex flex-col items-center justify-center mb-8 text-center">
             <div className="relative w-16 h-16 rounded-full bg-[#0B3B24] border-2 border-[#8CC63F] flex items-center justify-center shadow-[0_0_28px_rgba(140,198,63,0.5)] p-3 transition-transform hover:scale-105">
               <Image
@@ -126,13 +167,21 @@ export default function LuxuryLogin() {
             <span className="text-[11px] font-bold text-brand-accent tracking-widest uppercase mt-0.5 font-mono">
               Internal Portal
             </span>
-            <p className="text-xs text-gray-400 mt-2">
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
               Sign in with your workspace credentials
             </p>
           </div>
 
           {/* Frosted Container */}
           <div className="rounded-3xl bg-bg-surface border border-border-subtle p-7 sm:p-9 shadow-sm transition-all">
+            {/* Session Notice */}
+            {sessionNotice && !errorMessage && (
+              <div className="mb-5 flex items-start gap-2.5 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-300 text-xs">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <p className="flex-1 font-medium leading-relaxed">{sessionNotice}</p>
+              </div>
+            )}
+
             {/* Dynamic Error Feedback Notice */}
             {errorMessage && (
               <div className="mb-5 flex items-start gap-2.5 p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-500 text-xs animate-in fade-in slide-in-from-top-1">
@@ -175,7 +224,7 @@ export default function LuxuryLogin() {
                   placeholder=" "
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="peer w-full h-13 pl-4 pr-11 pt-4 pb-1 text-xs sm:text-sm text-text-primary bg-bg-app border border-border-subtle rounded-xl outline-none focus:border-brand-accent focus:ring-1 focus:ring-brand-accent transition-all placeholder-transparent font-mono"
+                  className="peer w-full h-13 pl-4 pr-12 pt-4 pb-1 text-xs sm:text-sm text-text-primary bg-bg-app border border-border-subtle rounded-xl outline-none focus:border-brand-accent focus:ring-1 focus:ring-brand-accent transition-all placeholder-transparent font-mono"
                   autoComplete="current-password"
                 />
                 <label
@@ -187,7 +236,7 @@ export default function LuxuryLogin() {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-brand-accent transition-colors focus:outline-none p-1 cursor-pointer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-brand-accent transition-colors focus:outline-none min-w-[36px] min-h-[36px] flex items-center justify-center cursor-pointer"
                   aria-label={showPassword ? "Hide password" : "Show password"}
                 >
                   {showPassword ? (
@@ -202,7 +251,7 @@ export default function LuxuryLogin() {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full h-13 mt-3 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary font-bold text-xs uppercase tracking-widest shadow-md hover:shadow-lg transition-all duration-300 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed group hover:-translate-y-0.5"
+                className="w-full h-13 mt-3 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary font-bold text-xs uppercase tracking-widest shadow-md hover:shadow-lg transition-all duration-300 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed group hover:-translate-y-0.5 min-h-[44px]"
               >
                 {isSubmitting ? (
                   <Loader2 className="w-4 h-4 animate-spin text-brand-accent" />
@@ -213,7 +262,7 @@ export default function LuxuryLogin() {
             </form>
           </div>
 
-          {/* Mobile Footer note */}
+          {/* Footer note */}
           <div className="mt-6 text-center">
             <span className="text-[11px] text-gray-400 font-mono">
               Protected by Enterprise Authentication

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   Search,
   RefreshCw,
@@ -16,6 +16,7 @@ import {
   Filter,
   ChevronRight,
   Video,
+  AlertCircle,
 } from "lucide-react";
 import {
   Company,
@@ -33,6 +34,14 @@ import userService from "@/services/userService";
 import { useToast } from "@/contexts/ToastContext";
 import AnimatedCounter from "@/components/dashboard/AnimatedCounter";
 import TaskSubmissionDrawer from "@/components/tasks/TaskSubmissionDrawer";
+import {
+  extractErrorMessage,
+  runBatched,
+  safeDateTime,
+  safeNumber,
+  safeString,
+  settledValue,
+} from "@/utils/apiHelpers";
 
 interface SubmissionWithTask extends TaskSubmission {
   parentTask?: Task;
@@ -40,15 +49,20 @@ interface SubmissionWithTask extends TaskSubmission {
 
 export default function TaskSubmissionsPage() {
   const toast = useToast();
+  const mountedRef = useRef(true);
 
-  const [submissionsWithTasks, setSubmissionsWithTasks] = useState<SubmissionWithTask[]>([]);
-  const [tasksList, setTasksList] = useState<Task[]>([]);
+  const [submissionsWithTasks, setSubmissionsWithTasks] = useState<
+    SubmissionWithTask[]
+  >([]);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Relational Lookups
   const [companiesMap, setCompaniesMap] = useState<Record<string, Company>>({});
-  const [servicesMap, setServicesMap] = useState<Record<string, ServiceDepartment>>({});
+  const [servicesMap, setServicesMap] = useState<
+    Record<string, ServiceDepartment>
+  >({});
   const [tiersMap, setTiersMap] = useState<Record<string, ServiceTier>>({});
   const [usersMap, setUsersMap] = useState<Record<string, UserResponseDto>>({});
 
@@ -58,132 +72,204 @@ export default function TaskSubmissionsPage() {
   const [typeFilter, setTypeFilter] = useState<"ALL" | "VIDEO" | "FILE">("ALL");
 
   // Review Drawer state
-  const [selectedTaskForReview, setSelectedTaskForReview] = useState<Task | null>(null);
+  const [selectedTaskForReview, setSelectedTaskForReview] =
+    useState<Task | null>(null);
 
-  const fetchSubmissionsAndLookups = useCallback(async () => {
-    try {
-      const [tasksData, companiesData, servicesData, usersData] =
-        await Promise.all([
-          taskService.getAllTasks().catch(() => []),
-          companyService.getAllCompanies().catch(() => []),
-          serviceDepartmentService.getAllServices(true).catch(() => []),
-          userService.getAllUsers().catch(() => []),
-        ]);
+  const fetchSubmissionsAndLookups = useCallback(
+    async (showRefreshToast = false) => {
+      setLoadError(null);
 
-      setTasksList(tasksData);
+      const results = await Promise.allSettled([
+        taskService.getAllTasks(),
+        companyService.getAllCompanies(),
+        serviceDepartmentService.getAllServices(true),
+        userService.getAllUsers(),
+      ]);
 
-      // Populate lookup maps
+      if (!mountedRef.current) return;
+
+      const tasksResult = results[0];
+      if (tasksResult.status === "rejected") {
+        const msg = extractErrorMessage(
+          tasksResult.reason,
+          "Failed to load task submissions."
+        );
+        setLoadError(msg);
+        toast.error(msg);
+      }
+
+      const tasksData = settledValue(tasksResult, []);
+      const companiesData = settledValue(results[1], []);
+      const servicesData = settledValue(results[2], []);
+      const usersData = settledValue(results[3], []);
+
       const cMap: Record<string, Company> = {};
-      companiesData.forEach((c) => (cMap[c.id] = c));
+      if (Array.isArray(companiesData)) {
+        companiesData.forEach((c) => {
+          if (c?.id) cMap[c.id] = c;
+        });
+      }
       setCompaniesMap(cMap);
 
       const sMap: Record<string, ServiceDepartment> = {};
       const tMap: Record<string, ServiceTier> = {};
-      servicesData.forEach((s) => {
-        sMap[s.id] = s;
-        const tiers = s.tiers || s.pricingTiers || [];
-        tiers.forEach((t) => (tMap[t.id] = t));
-      });
+      if (Array.isArray(servicesData)) {
+        servicesData.forEach((s) => {
+          if (!s?.id) return;
+          sMap[s.id] = s;
+          const tiers = Array.isArray(s.tiers)
+            ? s.tiers
+            : Array.isArray(s.pricingTiers)
+            ? s.pricingTiers
+            : [];
+          tiers.forEach((t) => {
+            if (t?.id) tMap[t.id] = t;
+          });
+        });
+      }
       setServicesMap(sMap);
       setTiersMap(tMap);
 
       const uMap: Record<string, UserResponseDto> = {};
-      usersData.forEach((u) => (uMap[u.id] = u));
+      if (Array.isArray(usersData)) {
+        usersData.forEach((u) => {
+          if (u?.id) uMap[u.id] = u;
+        });
+      }
       setUsersMap(uMap);
 
-      // Collect submissions across all tasks
-      const allSubmissions: SubmissionWithTask[] = [];
+      const safeTasks = Array.isArray(tasksData) ? tasksData : [];
 
-      // Query submissions for each task in parallel
-      const submissionPromises = tasksData.map(async (task) => {
-        try {
-          const subs = await taskSubmissionService.getSubmissionsByTaskId(task.id);
-          return subs.map((sub) => ({
+      // Query submissions per task in controlled batches using Promise.allSettled
+      const submissionResults = await runBatched(
+        safeTasks,
+        async (task) => {
+          const subs = await taskSubmissionService.getSubmissionsByTaskId(
+            task.id
+          );
+          return (Array.isArray(subs) ? subs : []).map((sub) => ({
             ...sub,
             parentTask: task,
           }));
-        } catch {
-          return [];
+        },
+        5
+      );
+
+      if (!mountedRef.current) return;
+
+      const allSubmissions: SubmissionWithTask[] = [];
+      submissionResults.forEach((res) => {
+        if (res.status === "fulfilled" && Array.isArray(res.value)) {
+          allSubmissions.push(...res.value);
         }
       });
 
-      const results = await Promise.all(submissionPromises);
-      results.forEach((subList) => allSubmissions.push(...subList));
-
-      // Sort newest first
-      allSubmissions.sort(
-        (a, b) =>
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      );
+      allSubmissions.sort((a, b) => {
+        const timeA = new Date(a?.createdAt || 0).getTime() || 0;
+        const timeB = new Date(b?.createdAt || 0).getTime() || 0;
+        return timeB - timeA;
+      });
 
       setSubmissionsWithTasks(allSubmissions);
-    } catch (err: unknown) {
-      toast.handleApiError(err);
-    } finally {
+      if (showRefreshToast && tasksResult.status === "fulfilled") {
+        toast.success("Submissions feed updated");
+      }
+
       setLoading(false);
       setIsRefreshing(false);
-    }
-  }, [toast]);
+    },
+    [toast]
+  );
 
   useEffect(() => {
-    fetchSubmissionsAndLookups();
+    mountedRef.current = true;
+    void Promise.resolve().then(() => {
+      if (mountedRef.current) {
+        void fetchSubmissionsAndLookups(false);
+      }
+    });
+    return () => {
+      mountedRef.current = false;
+    };
   }, [fetchSubmissionsAndLookups]);
 
   const handleRefresh = () => {
     setIsRefreshing(true);
-    fetchSubmissionsAndLookups();
+    void fetchSubmissionsAndLookups(true);
   };
 
-  const resolveNames = (t?: Task) => {
-    if (!t) {
+  const resolveNames = useCallback(
+    (t?: Task) => {
+      if (!t) {
+        return {
+          companyName: "Client Account",
+          serviceName: "Production Service",
+          tierName: "Standard",
+          assigneeName: "Unassigned",
+          rateUsd: 0,
+        };
+      }
+      const comp =
+        t.company || (t.companyId ? companiesMap[t.companyId] : undefined);
+      const serv =
+        t.service || (t.serviceId ? servicesMap[t.serviceId] : undefined);
+      const tier = t.tier || (t.tierId ? tiersMap[t.tierId] : undefined);
+      const user =
+        t.assignedTo ||
+        (t.assignedToId ? usersMap[t.assignedToId] : undefined);
+
       return {
-        companyName: "Client Account",
-        serviceName: "Production Service",
-        tierName: "Standard",
-        assigneeName: "Assigned Creator",
-        rateUsd: 0,
+        companyName: safeString(comp?.companyName, "Client Account"),
+        serviceName: safeString(serv?.name, "Production Service"),
+        tierName: safeString(tier?.name, "Standard Deliverable"),
+        assigneeName: safeString(user?.name, "Unassigned"),
+        rateUsd: safeNumber(
+          t.rateLockedUsd ?? t.defaultRateUsd ?? tier?.defaultRateUsd,
+          0
+        ),
       };
-    }
-    const comp = t.company || companiesMap[t.companyId];
-    const serv = t.service || servicesMap[t.serviceId];
-    const tier = t.tier || tiersMap[t.tierId];
-    const user = t.assignedTo || usersMap[t.assignedToId];
+    },
+    [companiesMap, servicesMap, tiersMap, usersMap]
+  );
 
-    return {
-      companyName: comp?.companyName || "Client Account",
-      serviceName: serv?.name || "Production Service",
-      tierName: tier?.name || "Standard Deliverable",
-      assigneeName: user?.name || "Assigned Creator",
-      rateUsd: t.rateLockedUsd ?? tier?.defaultRateUsd ?? 0,
-    };
-  };
+  const filteredSubmissions = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return submissionsWithTasks.filter((item) => {
+      if (!item) return false;
+      const task = item.parentTask;
+      const resolved = resolveNames(task);
+      const videoHref = safeString(item.url || item.videoUrl);
 
-  // Filtered dataset
-  const filteredSubmissions = submissionsWithTasks.filter((item) => {
-    const q = searchTerm.toLowerCase();
-    const task = item.parentTask;
-    const resolved = resolveNames(task);
+      const matchesSearch =
+        !q ||
+        safeString(task?.title).toLowerCase().includes(q) ||
+        resolved.companyName.toLowerCase().includes(q) ||
+        resolved.assigneeName.toLowerCase().includes(q) ||
+        safeString(item.notes).toLowerCase().includes(q) ||
+        videoHref.toLowerCase().includes(q);
 
-    const matchesSearch =
-      (task?.title && task.title.toLowerCase().includes(q)) ||
-      resolved.companyName.toLowerCase().includes(q) ||
-      resolved.assigneeName.toLowerCase().includes(q) ||
-      (item.notes && item.notes.toLowerCase().includes(q)) ||
-      (item.videoUrl && item.videoUrl.toLowerCase().includes(q));
+      const currentStatus = task?.status || item.status || "SUBMITTED";
+      const matchesStatus =
+        statusFilter === "ALL" || currentStatus === statusFilter;
 
-    const currentStatus = task?.status || item.status || "SUBMITTED";
-    const matchesStatus =
-      statusFilter === "ALL" || currentStatus === statusFilter;
+      const isVideo =
+        item.deliverableType === "VIDEO_LINK" || Boolean(videoHref);
+      const isFile =
+        item.deliverableType === "DOCUMENT_FILE" || Boolean(item.fileUrl);
+      const matchesType =
+        typeFilter === "ALL" ||
+        (typeFilter === "VIDEO" && isVideo) ||
+        (typeFilter === "FILE" && isFile);
 
-    const isVideo = !!item.videoUrl;
-    const isFile = !!item.fileUrl;
-    const matchesType =
-      typeFilter === "ALL" ||
-      (typeFilter === "VIDEO" && isVideo) ||
-      (typeFilter === "FILE" && isFile);
-
-    return matchesSearch && matchesStatus && matchesType;
-  });
+      return matchesSearch && matchesStatus && matchesType;
+    });
+  }, [
+    submissionsWithTasks,
+    searchTerm,
+    statusFilter,
+    typeFilter,
+    resolveNames,
+  ]);
 
   const totalSubmissions = submissionsWithTasks.length;
   const readyForReview = submissionsWithTasks.filter(
@@ -217,6 +303,7 @@ export default function TaskSubmissionsPage() {
 
         <div className="flex items-center gap-3">
           <button
+            type="button"
             onClick={handleRefresh}
             disabled={isRefreshing}
             className="p-3 rounded-xl border border-border-subtle text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-colors flex items-center gap-2 text-xs font-bold cursor-pointer disabled:opacity-50 min-h-[44px]"
@@ -229,6 +316,22 @@ export default function TaskSubmissionsPage() {
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 text-xs text-red-600 dark:text-red-400">
+            <AlertCircle className="w-5 h-5 shrink-0" />
+            <span className="font-medium">{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleRefresh}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-brand-primary text-white text-xs font-bold cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Metrics Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -244,7 +347,9 @@ export default function TaskSubmissionsPage() {
                 <AnimatedCounter value={totalSubmissions} />
               )}
             </div>
-            <p className="text-[11px] text-gray-400 mt-0.5">Versioned deliverables</p>
+            <p className="text-[11px] text-gray-400 mt-0.5">
+              Versioned deliverables
+            </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-brand-primary/10 text-brand-primary dark:text-brand-accent flex items-center justify-center">
             <ClipboardCheck className="w-5 h-5 text-brand-accent" />
@@ -263,7 +368,9 @@ export default function TaskSubmissionsPage() {
                 <AnimatedCounter value={readyForReview} />
               )}
             </div>
-            <p className="text-[11px] text-gray-400 mt-0.5">Needs admin action</p>
+            <p className="text-[11px] text-gray-400 mt-0.5">
+              Needs admin action
+            </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center">
             <Clock className="w-5 h-5" />
@@ -282,7 +389,9 @@ export default function TaskSubmissionsPage() {
                 <AnimatedCounter value={inRevision} />
               )}
             </div>
-            <p className="text-[11px] text-gray-400 mt-0.5">Staff revisions ongoing</p>
+            <p className="text-[11px] text-gray-400 mt-0.5">
+              Staff revisions ongoing
+            </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center">
             <RotateCcw className="w-5 h-5" />
@@ -301,7 +410,9 @@ export default function TaskSubmissionsPage() {
                 <AnimatedCounter value={approvedCount} />
               )}
             </div>
-            <p className="text-[11px] text-gray-400 mt-0.5">Greenlit for payroll</p>
+            <p className="text-[11px] text-gray-400 mt-0.5">
+              Greenlit for payroll
+            </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-[#0B3B24] text-[#8CC63F] flex items-center justify-center">
             <CheckCircle2 className="w-5 h-5" />
@@ -324,26 +435,49 @@ export default function TaskSubmissionsPage() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Status Filter */}
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs">
-            <Filter className="w-3.5 h-3.5 text-gray-400 ml-2" />
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs min-h-[44px]">
+            <Filter className="w-3.5 h-3.5 text-gray-400 ml-2 shrink-0" />
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-transparent text-xs font-semibold text-text-primary outline-none py-1 px-2 cursor-pointer"
+              className="bg-transparent text-xs font-semibold text-text-primary outline-none py-1.5 px-2 cursor-pointer"
             >
-              <option value="ALL">All Statuses</option>
-              <option value="SUBMITTED">Ready for Review</option>
-              <option value="REVISION">In Revision</option>
-              <option value="APPROVED">Approved</option>
-              <option value="PENDING">Pending</option>
+              <option value="ALL" className="bg-bg-surface text-text-primary">
+                All Statuses
+              </option>
+              <option
+                value="SUBMITTED"
+                className="bg-bg-surface text-text-primary"
+              >
+                Ready for Review
+              </option>
+              <option
+                value="REVISION"
+                className="bg-bg-surface text-text-primary"
+              >
+                In Revision
+              </option>
+              <option
+                value="APPROVED"
+                className="bg-bg-surface text-text-primary"
+              >
+                Approved
+              </option>
+              <option
+                value="PENDING"
+                className="bg-bg-surface text-text-primary"
+              >
+                Pending
+              </option>
             </select>
           </div>
 
           {/* Type Filter */}
           <div className="flex items-center gap-1 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs">
             <button
+              type="button"
               onClick={() => setTypeFilter("ALL")}
-              className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
+              className={`min-h-[36px] px-3 py-1.5 rounded-lg font-semibold transition-all cursor-pointer ${
                 typeFilter === "ALL"
                   ? "bg-bg-surface text-brand-accent shadow-sm"
                   : "text-gray-400 hover:text-text-primary"
@@ -352,8 +486,9 @@ export default function TaskSubmissionsPage() {
               All Types
             </button>
             <button
+              type="button"
               onClick={() => setTypeFilter("VIDEO")}
-              className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
+              className={`min-h-[36px] px-3 py-1.5 rounded-lg font-semibold transition-all cursor-pointer ${
                 typeFilter === "VIDEO"
                   ? "bg-bg-surface text-brand-accent shadow-sm"
                   : "text-gray-400 hover:text-text-primary"
@@ -362,8 +497,9 @@ export default function TaskSubmissionsPage() {
               Video Links
             </button>
             <button
+              type="button"
               onClick={() => setTypeFilter("FILE")}
-              className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
+              className={`min-h-[36px] px-3 py-1.5 rounded-lg font-semibold transition-all cursor-pointer ${
                 typeFilter === "FILE"
                   ? "bg-bg-surface text-brand-accent shadow-sm"
                   : "text-gray-400 hover:text-text-primary"
@@ -375,9 +511,8 @@ export default function TaskSubmissionsPage() {
         </div>
       </div>
 
-      {/* Spacious Desktop Table / Mobile Cards */}
+      {/* Desktop Table / Mobile & Tablet Cards */}
       <div className="bg-bg-surface rounded-2xl border border-border-subtle shadow-sm overflow-hidden transition-colors">
-        {/* Desktop View */}
         <div className="hidden lg:block overflow-x-auto">
           <table className="w-full text-left border-collapse min-w-[950px]">
             <thead className="sticky top-0 bg-bg-surface z-10 border-b border-border-subtle">
@@ -410,7 +545,9 @@ export default function TaskSubmissionsPage() {
                         No submissions found
                       </p>
                       <p className="text-xs text-gray-500">
-                        {searchTerm || statusFilter !== "ALL" || typeFilter !== "ALL"
+                        {searchTerm ||
+                        statusFilter !== "ALL" ||
+                        typeFilter !== "ALL"
                           ? "No submissions match your query or filters."
                           : "Creators submit video links and script files as they complete scheduled tasks."}
                       </p>
@@ -422,6 +559,7 @@ export default function TaskSubmissionsPage() {
                   const parent = sub.parentTask;
                   const resolved = resolveNames(parent);
                   const status = parent?.status || sub.status || "SUBMITTED";
+                  const videoHref = sub.url || sub.videoUrl;
 
                   return (
                     <tr
@@ -429,32 +567,35 @@ export default function TaskSubmissionsPage() {
                       className="hover:bg-border-subtle/30 transition-colors group cursor-pointer"
                       onClick={() => parent && setSelectedTaskForReview(parent)}
                     >
-                      {/* Task & Client */}
                       <td className="py-4 px-6">
                         <div className="min-w-0 max-w-xs">
                           <p className="font-bold text-text-primary group-hover:text-brand-accent transition-colors truncate text-sm">
-                            {parent?.title || "Task Deliverable"}
+                            {safeString(parent?.title, "Task Deliverable")}
                           </p>
                           <p className="text-[11px] text-gray-400 truncate flex items-center gap-1 mt-0.5">
-                            <Building2 className="w-3 h-3 text-gray-400" />
-                            <span>{resolved.companyName}</span>
+                            <Building2 className="w-3 h-3 text-gray-400 shrink-0" />
+                            <span className="truncate">
+                              {resolved.companyName}
+                            </span>
                           </p>
                         </div>
                       </td>
 
-                      {/* Creator */}
                       <td className="py-4 px-6 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1.5 font-medium text-text-primary">
                           <User className="w-3.5 h-3.5 text-gray-400" />
-                          <span>{resolved.assigneeName}</span>
+                          <span>
+                            {sub.submittedBy?.name ||
+                              sub.user?.name ||
+                              resolved.assigneeName}
+                          </span>
                         </span>
                       </td>
 
-                      {/* Deliverable Media */}
                       <td className="py-4 px-6 whitespace-nowrap">
-                        {sub.videoUrl ? (
+                        {videoHref ? (
                           <a
-                            href={sub.videoUrl}
+                            href={videoHref}
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
@@ -473,33 +614,27 @@ export default function TaskSubmissionsPage() {
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 font-semibold text-xs hover:bg-purple-500/20 transition-colors"
                           >
                             <FileText className="w-3.5 h-3.5" />
-                            <span>Download File</span>
+                            <span>{sub.originalName || "Download File"}</span>
                             <ExternalLink className="w-3 h-3 opacity-60" />
                           </a>
                         ) : (
-                          <span className="text-gray-400 text-xs italic">Notes only</span>
+                          <span className="text-gray-400 text-xs italic">
+                            Notes only
+                          </span>
                         )}
                       </td>
 
-                      {/* Submission Timestamp */}
                       <td className="py-4 px-6 whitespace-nowrap text-gray-500 dark:text-gray-400 font-mono text-[11px]">
-                        {new Date(sub.createdAt).toLocaleDateString(undefined, {
-                          month: "short",
-                          day: "numeric",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                        {safeDateTime(sub.createdAt)}
                       </td>
 
-                      {/* Rate */}
                       <td className="py-4 px-6 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono font-bold text-xs">
                           <DollarSign className="w-3.5 h-3.5" />
-                          <span>{Number(resolved.rateUsd).toFixed(2)}</span>
+                          <span>{resolved.rateUsd.toFixed(2)}</span>
                         </span>
                       </td>
 
-                      {/* Status */}
                       <td className="py-4 px-6 whitespace-nowrap">
                         {status === "APPROVED" && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#0B3B24] text-[#8CC63F]">
@@ -523,14 +658,14 @@ export default function TaskSubmissionsPage() {
                         )}
                       </td>
 
-                      {/* Review Button */}
                       <td className="py-4 px-6 text-right whitespace-nowrap">
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             if (parent) setSelectedTaskForReview(parent);
                           }}
-                          className="px-3.5 py-1.5 rounded-lg bg-bg-app border border-border-subtle hover:border-brand-accent/50 text-xs font-semibold text-text-primary hover:text-brand-accent transition-colors inline-flex items-center gap-1"
+                          className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-bg-app border border-border-subtle hover:border-brand-accent/50 text-xs font-semibold text-text-primary hover:text-brand-accent transition-colors inline-flex items-center gap-1 cursor-pointer"
                         >
                           <span>Review &amp; Approve</span>
                           <ChevronRight className="w-3.5 h-3.5" />
@@ -544,7 +679,7 @@ export default function TaskSubmissionsPage() {
           </table>
         </div>
 
-        {/* Mobile View */}
+        {/* Mobile & Tablet Card View */}
         <div className="lg:hidden divide-y divide-border-subtle">
           {loading ? (
             <div className="p-8 text-center text-gray-400">
@@ -554,60 +689,101 @@ export default function TaskSubmissionsPage() {
           ) : filteredSubmissions.length === 0 ? (
             <div className="p-8 text-center text-gray-400 space-y-3">
               <ClipboardCheck className="w-8 h-8 mx-auto text-gray-300 dark:text-gray-600" />
-              <p className="text-xs font-semibold text-text-primary">No submissions</p>
+              <p className="text-xs font-semibold text-text-primary">
+                No submissions found
+              </p>
             </div>
           ) : (
             filteredSubmissions.map((sub) => {
               const parent = sub.parentTask;
               const resolved = resolveNames(parent);
+              const status = parent?.status || sub.status || "SUBMITTED";
+              const videoHref = sub.url || sub.videoUrl;
 
               return (
                 <div
                   key={sub.id}
                   onClick={() => parent && setSelectedTaskForReview(parent)}
-                  className="p-4 space-y-3 cursor-pointer hover:bg-border-subtle/20"
+                  className="p-4 sm:p-5 space-y-3 cursor-pointer hover:bg-border-subtle/20"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-[10px] font-bold text-brand-accent uppercase">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[10px] font-bold text-brand-accent uppercase truncate">
                         {resolved.companyName}
                       </p>
-                      <h4 className="font-bold text-text-primary text-sm">
-                        {parent?.title || "Task Deliverable"}
+                      <h4 className="font-bold text-text-primary text-sm truncate">
+                        {safeString(parent?.title, "Task Deliverable")}
                       </h4>
-                      <p className="text-xs text-gray-400 mt-0.5">
-                        By {resolved.assigneeName}
+                      <p className="text-xs text-gray-400 mt-0.5 truncate">
+                        By{" "}
+                        {sub.submittedBy?.name ||
+                          sub.user?.name ||
+                          resolved.assigneeName}
                       </p>
                     </div>
 
-                    <span className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg">
-                      ${Number(resolved.rateUsd).toFixed(2)}
-                    </span>
+                    <div className="text-right shrink-0 space-y-1">
+                      <span className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg inline-block">
+                        ${resolved.rateUsd.toFixed(2)}
+                      </span>
+                      <div>
+                        <span
+                          className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            status === "APPROVED"
+                              ? "bg-[#0B3B24] text-[#8CC63F]"
+                              : status === "SUBMITTED"
+                              ? "bg-blue-500/10 text-blue-500"
+                              : status === "REVISION"
+                              ? "bg-amber-500/10 text-amber-500"
+                              : "bg-bg-app border border-border-subtle text-gray-400"
+                          }`}
+                        >
+                          {status}
+                        </span>
+                      </div>
+                    </div>
                   </div>
 
-                  {sub.videoUrl && (
+                  {videoHref && (
                     <a
-                      href={sub.videoUrl}
+                      href={videoHref}
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
-                      className="block p-2 rounded-lg bg-bg-app border border-border-subtle text-xs font-mono text-blue-500 hover:underline truncate"
+                      className="min-h-[44px] flex items-center justify-between gap-2 p-2.5 rounded-xl bg-bg-app border border-border-subtle text-xs font-mono text-blue-500 hover:underline"
                     >
-                      {sub.videoUrl}
+                      <span className="truncate">{videoHref}</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </a>
+                  )}
+
+                  {!videoHref && sub.fileUrl && (
+                    <a
+                      href={sub.fileUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="min-h-[44px] flex items-center justify-between gap-2 p-2.5 rounded-xl bg-bg-app border border-border-subtle text-xs font-mono text-purple-500 hover:underline"
+                    >
+                      <span className="truncate">
+                        {sub.originalName || sub.fileUrl}
+                      </span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                     </a>
                   )}
 
                   <div className="flex items-center justify-between pt-2 border-t border-border-subtle/50">
                     <span className="text-[10px] font-mono text-gray-400">
-                      {new Date(sub.createdAt).toLocaleDateString()}
+                      {safeDateTime(sub.createdAt)}
                     </span>
 
                     <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         if (parent) setSelectedTaskForReview(parent);
                       }}
-                      className="text-xs font-bold text-brand-accent flex items-center gap-1"
+                      className="min-h-[44px] px-2 text-xs font-bold text-brand-accent flex items-center gap-1 cursor-pointer"
                     >
                       <span>Review Details</span>
                       <ChevronRight className="w-3.5 h-3.5" />
@@ -625,7 +801,7 @@ export default function TaskSubmissionsPage() {
         isOpen={!!selectedTaskForReview}
         onClose={() => setSelectedTaskForReview(null)}
         task={selectedTaskForReview}
-        onSuccess={() => fetchSubmissionsAndLookups()}
+        onSuccess={() => void fetchSubmissionsAndLookups(false)}
         resolvedNames={
           selectedTaskForReview ? resolveNames(selectedTaskForReview) : undefined
         }

@@ -19,9 +19,8 @@ export default function SlidingDrawer({
   title,
   subtitle,
   children,
-  widthClass = "w-full sm:max-w-xl lg:w-[42vw] lg:max-w-2xl",
+  widthClass = "sm:max-w-xl lg:w-[42vw] lg:max-w-2xl",
 }: SlidingDrawerProps) {
-  // Close on Escape key press
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && isOpen) {
@@ -32,7 +31,6 @@ export default function SlidingDrawer({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
 
-  // Lock body scroll when drawer is open
   useEffect(() => {
     if (isOpen) {
       document.body.style.overflow = "hidden";
@@ -48,7 +46,7 @@ export default function SlidingDrawer({
     <AnimatePresence>
       {isOpen && (
         <div className="fixed inset-0 z-50 flex justify-end">
-          {/* Backdrop: translucent dark blurred overlay */}
+          {/* Backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -58,7 +56,7 @@ export default function SlidingDrawer({
             onClick={onClose}
           />
 
-          {/* Sliding Panel from Right - 100% width on mobile, 30-50% on desktop */}
+          {/* Sliding Panel from Right - 100% width on mobile (< 640px), responsive width on tablet/desktop */}
           <motion.div
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
@@ -68,7 +66,7 @@ export default function SlidingDrawer({
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="h-20 px-6 sm:px-8 border-b border-border-subtle flex items-center justify-between bg-bg-surface shrink-0">
+            <div className="h-20 px-5 sm:px-8 border-b border-border-subtle flex items-center justify-between bg-bg-surface shrink-0">
               <div className="min-w-0 pr-4">
                 <h2 className="text-lg sm:text-xl font-extrabold text-text-primary tracking-tight truncate">
                   {title}
@@ -83,7 +81,7 @@ export default function SlidingDrawer({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-9 h-9 rounded-xl border border-border-subtle flex items-center justify-center text-gray-400 hover:text-brand-accent hover:bg-border-subtle/50 transition-all cursor-pointer focus:outline-none shrink-0"
+                className="min-w-[44px] min-h-[44px] rounded-xl border border-border-subtle flex items-center justify-center text-gray-400 hover:text-brand-accent hover:bg-border-subtle/50 transition-all cursor-pointer focus:outline-none shrink-0"
                 aria-label="Close drawer"
               >
                 <X className="w-5 h-5" />
@@ -91,7 +89,7 @@ export default function SlidingDrawer({
             </div>
 
             {/* Scrollable Body */}
-            <div className="flex-1 overflow-y-auto p-6 sm:p-8 space-y-6">
+            <div className="flex-1 overflow-y-auto p-5 sm:p-8 space-y-6">
               {children}
             </div>
           </motion.div>

@@ -19,24 +19,22 @@ export default function SettingsPage() {
   const [isPinging, setIsPinging] = useState(false);
   const [savedNotification, setSavedNotification] = useState(false);
 
-  // Form states
-  const [name, setName] = useState(user?.name || "Nana Workspace Admin");
-  const [email, setEmail] = useState(user?.email || "admin@example.com");
+  // Track edits separately so live user profile updates display cleanly
+  const [editedName, setEditedName] = useState<string | null>(null);
+  const [editedEmail, setEditedEmail] = useState<string | null>(null);
+
+  const name = editedName ?? user?.name ?? "";
+  const email = editedEmail ?? user?.email ?? "";
 
   const pingBackend = async () => {
     setIsPinging(true);
     setApiStatus(null);
     try {
-      const res = await apiClient.get("/posts");
-      const count = Array.isArray(res.data) ? res.data.length : 0;
-      setApiStatus(
-        `Services Connected. Synced with active portal storage.`
-      );
-      toast.success(`Connection verified`, 200);
+      await apiClient.get("/posts");
+      setApiStatus("Services Connected. Synced with active portal storage.");
+      toast.success("Connection verified");
     } catch (err: unknown) {
-      setApiStatus(
-        "Services reachable."
-      );
+      setApiStatus("Unable to verify service connection.");
       toast.handleApiError(err);
     } finally {
       setIsPinging(false);
@@ -46,7 +44,7 @@ export default function SettingsPage() {
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
     setSavedNotification(true);
-    toast.success("Profile details saved", 200);
+    toast.success("Profile details saved");
     setTimeout(() => setSavedNotification(false), 3000);
   };
 
@@ -70,13 +68,13 @@ export default function SettingsPage() {
 
       {/* Profile Settings */}
       <div className="bg-bg-surface rounded-2xl border border-border-subtle p-6 sm:p-8 shadow-sm space-y-6 transition-colors">
-        <div className="flex items-center justify-between border-b border-border-subtle pb-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-brand-primary text-brand-accent flex items-center justify-center font-bold">
+        <div className="flex items-center justify-between border-b border-border-subtle pb-4 gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-brand-primary text-brand-accent flex items-center justify-center font-bold shrink-0">
               <User className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-lg font-bold text-text-primary tracking-tight">
+            <div className="min-w-0">
+              <h2 className="text-lg font-bold text-text-primary tracking-tight truncate">
                 Administrator Identity
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400">
@@ -85,8 +83,8 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          <span className="text-xs font-bold px-3 py-1 rounded-full bg-brand-primary text-brand-accent uppercase tracking-wider font-mono">
-            {user?.role || "ADMIN"}
+          <span className="text-xs font-bold px-3 py-1 rounded-full bg-brand-primary text-brand-accent uppercase tracking-wider font-mono shrink-0">
+            {user?.role ? String(user.role).toUpperCase() : "STAFF"}
           </span>
         </div>
 
@@ -106,7 +104,8 @@ export default function SettingsPage() {
               <input
                 type="text"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => setEditedName(e.target.value)}
+                placeholder="Full Name"
                 className="w-full h-12 px-4 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent outline-none text-sm font-semibold text-text-primary bg-bg-app"
               />
             </div>
@@ -118,7 +117,8 @@ export default function SettingsPage() {
               <input
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => setEditedEmail(e.target.value)}
+                placeholder="Email Address"
                 className="w-full h-12 px-4 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent outline-none text-sm font-semibold text-text-primary bg-bg-app font-mono"
               />
             </div>
@@ -127,7 +127,7 @@ export default function SettingsPage() {
           <div className="pt-2 flex justify-end">
             <button
               type="submit"
-              className="px-6 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold transition-all shadow-md cursor-pointer hover:-translate-y-0.5"
+              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold transition-all shadow-md cursor-pointer hover:-translate-y-0.5"
             >
               Update Profile Details
             </button>
@@ -137,9 +137,9 @@ export default function SettingsPage() {
 
       {/* Service Connectivity Diagnostics */}
       <div className="bg-bg-surface rounded-2xl border border-border-subtle p-6 sm:p-8 shadow-sm space-y-6 transition-colors">
-        <div className="flex items-center justify-between border-b border-border-subtle pb-4">
+        <div className="flex flex-wrap items-center justify-between border-b border-border-subtle pb-4 gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-brand-primary text-brand-accent flex items-center justify-center font-bold">
+            <div className="w-10 h-10 rounded-xl bg-brand-primary text-brand-accent flex items-center justify-center font-bold shrink-0">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
@@ -159,19 +159,21 @@ export default function SettingsPage() {
 
         <div className="p-4 rounded-xl bg-bg-app border border-border-subtle space-y-3">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-gray-400">Platform Services:</span>
-            <span className="text-brand-accent font-bold">
-              Operational
+            <span className="font-semibold text-gray-400">
+              Platform Services:
             </span>
+            <span className="text-brand-accent font-bold">Operational</span>
           </div>
           <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-gray-400">Security Encryption:</span>
+            <span className="font-semibold text-gray-400">
+              Security Encryption:
+            </span>
             <span className="text-text-primary font-bold">
               Enterprise SSL / TLS
             </span>
           </div>
           <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-gray-400">Media CDN:</span>
+            <span className="font-semibold text-gray-400">Media Storage:</span>
             <span className="text-brand-accent font-bold">
               High-Speed Pre-Signed Storage
             </span>
@@ -186,11 +188,14 @@ export default function SettingsPage() {
 
         <div className="flex items-center gap-3">
           <button
-            onClick={pingBackend}
+            type="button"
+            onClick={() => void pingBackend()}
             disabled={isPinging}
-            className="px-5 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
           >
-            <RefreshCw className={`w-4 h-4 ${isPinging ? "animate-spin" : ""}`} />
+            <RefreshCw
+              className={`w-4 h-4 ${isPinging ? "animate-spin" : ""}`}
+            />
             <span>Test Service Connectivity</span>
           </button>
         </div>
@@ -199,7 +204,7 @@ export default function SettingsPage() {
       {/* Brand Color Tokens Reference Card */}
       <div className="bg-bg-surface rounded-2xl border border-border-subtle p-6 sm:p-8 shadow-sm space-y-5 transition-colors">
         <div className="flex items-center gap-3 border-b border-border-subtle pb-4">
-          <div className="w-10 h-10 rounded-xl bg-brand-primary text-brand-accent flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-brand-primary text-brand-accent flex items-center justify-center shrink-0">
             <Palette className="w-5 h-5" />
           </div>
           <div>
@@ -214,49 +219,61 @@ export default function SettingsPage() {
 
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
           <div className="p-3 rounded-xl border border-border-subtle flex items-center gap-3 bg-bg-app">
-            <div className="w-9 h-9 rounded-lg bg-[#F7F9F8] border border-gray-300 shadow-inner" />
-            <div>
-              <p className="text-xs font-bold text-text-primary">Background (Light)</p>
+            <div className="w-9 h-9 rounded-lg bg-[#F7F9F8] border border-gray-300 shadow-inner shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-text-primary truncate">
+                Background (Light)
+              </p>
               <p className="text-[11px] font-mono text-gray-400">#F7F9F8</p>
             </div>
           </div>
 
           <div className="p-3 rounded-xl border border-border-subtle flex items-center gap-3 bg-bg-app">
-            <div className="w-9 h-9 rounded-lg bg-[#08101A] border border-gray-700 shadow-inner" />
-            <div>
-              <p className="text-xs font-bold text-text-primary">Background (Dark)</p>
+            <div className="w-9 h-9 rounded-lg bg-[#08101A] border border-gray-700 shadow-inner shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-text-primary truncate">
+                Background (Dark)
+              </p>
               <p className="text-[11px] font-mono text-gray-400">#08101A</p>
             </div>
           </div>
 
           <div className="p-3 rounded-xl border border-border-subtle flex items-center gap-3 bg-bg-app">
-            <div className="w-9 h-9 rounded-lg bg-[#0B3B24]" />
-            <div>
-              <p className="text-xs font-bold text-text-primary">Emerald Accent</p>
+            <div className="w-9 h-9 rounded-lg bg-[#0B3B24] shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-text-primary truncate">
+                Emerald Accent
+              </p>
               <p className="text-[11px] font-mono text-gray-400">#0B3B24</p>
             </div>
           </div>
 
           <div className="p-3 rounded-xl border border-border-subtle flex items-center gap-3 bg-bg-app">
-            <div className="w-9 h-9 rounded-lg bg-[#8CC63F]" />
-            <div>
-              <p className="text-xs font-bold text-text-primary">Lime Accent</p>
+            <div className="w-9 h-9 rounded-lg bg-[#8CC63F] shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-text-primary truncate">
+                Lime Accent
+              </p>
               <p className="text-[11px] font-mono text-gray-400">#8CC63F</p>
             </div>
           </div>
 
           <div className="p-3 rounded-xl border border-border-subtle flex items-center gap-3 bg-bg-app">
-            <div className="w-9 h-9 rounded-lg bg-[#1B263B]" />
-            <div>
-              <p className="text-xs font-bold text-text-primary">Surface (Dark)</p>
+            <div className="w-9 h-9 rounded-lg bg-[#1B263B] shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-text-primary truncate">
+                Surface (Dark)
+              </p>
               <p className="text-[11px] font-mono text-gray-400">#1B263B</p>
             </div>
           </div>
 
           <div className="p-3 rounded-xl border border-border-subtle flex items-center gap-3 bg-bg-app">
-            <div className="w-9 h-9 rounded-lg bg-[#FFFFFF] border border-gray-300" />
-            <div>
-              <p className="text-xs font-bold text-text-primary">Surface (Light)</p>
+            <div className="w-9 h-9 rounded-lg bg-[#FFFFFF] border border-gray-300 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-text-primary truncate">
+                Surface (Light)
+              </p>
               <p className="text-[11px] font-mono text-gray-400">#FFFFFF</p>
             </div>
           </div>
