@@ -12,11 +12,12 @@ import {
   FileText,
   User,
   Building2,
-  DollarSign,
+  Banknote,
   Filter,
   ChevronRight,
   Video,
   AlertCircle,
+  Layers,
 } from "lucide-react";
 import {
   Company,
@@ -34,14 +35,23 @@ import userService from "@/services/userService";
 import { useToast } from "@/contexts/ToastContext";
 import AnimatedCounter from "@/components/dashboard/AnimatedCounter";
 import TaskSubmissionDrawer from "@/components/tasks/TaskSubmissionDrawer";
+import DeliverableDetailsDrawer, {
+  DeliverableDetailsContext,
+} from "@/components/common/DeliverableDetailsDrawer";
 import {
   extractErrorMessage,
+  formatEtb,
   runBatched,
   safeDateTime,
-  safeNumber,
   safeString,
   settledValue,
 } from "@/utils/apiHelpers";
+import {
+  getSubmissionMedia,
+  isCleanDisplayName,
+  resolveTaskDetails,
+} from "@/utils/workspaceHelpers";
+import { getServiceAssetProfile } from "@/utils/serviceAssetHelpers";
 
 interface SubmissionWithTask extends TaskSubmission {
   parentTask?: Task;
@@ -71,9 +81,11 @@ export default function TaskSubmissionsPage() {
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [typeFilter, setTypeFilter] = useState<"ALL" | "VIDEO" | "FILE">("ALL");
 
-  // Review Drawer state
+  // Review & Details Drawer states
   const [selectedTaskForReview, setSelectedTaskForReview] =
     useState<Task | null>(null);
+  const [detailsContext, setDetailsContext] =
+    useState<DeliverableDetailsContext | null>(null);
 
   const fetchSubmissionsAndLookups = useCallback(
     async (showRefreshToast = false) => {
@@ -202,32 +214,23 @@ export default function TaskSubmissionsPage() {
     (t?: Task) => {
       if (!t) {
         return {
-          companyName: "Client Account",
-          serviceName: "Production Service",
-          tierName: "Standard",
-          assigneeName: "Unassigned",
-          rateUsd: 0,
+          companyName: "—",
+          serviceName: "—",
+          serviceCode: "",
+          tierName: "—",
+          assigneeName: "—",
+          assigneeEmail: "",
+          rateEtb: 0,
+          assetProfile: getServiceAssetProfile(null),
         };
       }
-      const comp =
-        t.company || (t.companyId ? companiesMap[t.companyId] : undefined);
-      const serv =
-        t.service || (t.serviceId ? servicesMap[t.serviceId] : undefined);
-      const tier = t.tier || (t.tierId ? tiersMap[t.tierId] : undefined);
-      const user =
-        t.assignedTo ||
-        (t.assignedToId ? usersMap[t.assignedToId] : undefined);
-
-      return {
-        companyName: safeString(comp?.companyName, "Client Account"),
-        serviceName: safeString(serv?.name, "Production Service"),
-        tierName: safeString(tier?.name, "Standard Deliverable"),
-        assigneeName: safeString(user?.name, "Unassigned"),
-        rateUsd: safeNumber(
-          t.rateLockedUsd ?? t.defaultRateUsd ?? tier?.defaultRateUsd,
-          0
-        ),
-      };
+      return resolveTaskDetails(
+        t,
+        companiesMap,
+        servicesMap,
+        tiersMap,
+        usersMap
+      );
     },
     [companiesMap, servicesMap, tiersMap, usersMap]
   );
@@ -494,7 +497,8 @@ export default function TaskSubmissionsPage() {
                   : "text-gray-400 hover:text-text-primary"
               }`}
             >
-              Video Links
+              <span className="sr-only">Link Deliverables</span>
+              Links
             </button>
             <button
               type="button"
@@ -505,7 +509,7 @@ export default function TaskSubmissionsPage() {
                   : "text-gray-400 hover:text-text-primary"
               }`}
             >
-              Documents
+              Files &amp; Docs
             </button>
           </div>
         </div>
@@ -514,16 +518,16 @@ export default function TaskSubmissionsPage() {
       {/* Desktop Table / Mobile & Tablet Cards */}
       <div className="bg-bg-surface rounded-2xl border border-border-subtle shadow-sm overflow-hidden transition-colors">
         <div className="hidden lg:block overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[950px]">
+          <table className="w-full text-left border-collapse min-w-[980px]">
             <thead className="sticky top-0 bg-bg-surface z-10 border-b border-border-subtle">
               <tr className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 <th className="py-4 px-6">Task &amp; Client</th>
                 <th className="py-4 px-6">Creator / Submitter</th>
-                <th className="py-4 px-6">Deliverable Media</th>
+                <th className="py-4 px-6">Service Asset</th>
                 <th className="py-4 px-6">Submission Time</th>
                 <th className="py-4 px-6">Rate Locked</th>
                 <th className="py-4 px-6">Status</th>
-                <th className="py-4 px-6 text-right">Review Action</th>
+                <th className="py-4 px-6 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-subtle text-xs">
@@ -549,7 +553,7 @@ export default function TaskSubmissionsPage() {
                         statusFilter !== "ALL" ||
                         typeFilter !== "ALL"
                           ? "No submissions match your query or filters."
-                          : "Creators submit video links and script files as they complete scheduled tasks."}
+                          : "Creators submit department-tailored links and files as they complete scheduled tasks."}
                       </p>
                     </div>
                   </td>
@@ -559,67 +563,85 @@ export default function TaskSubmissionsPage() {
                   const parent = sub.parentTask;
                   const resolved = resolveNames(parent);
                   const status = parent?.status || sub.status || "SUBMITTED";
-                  const videoHref = sub.url || sub.videoUrl;
+                  const media = getSubmissionMedia(sub, resolved.assetProfile);
+                  const submitterName = isCleanDisplayName(sub.submittedBy?.name)
+                    ? sub.submittedBy!.name
+                    : isCleanDisplayName(sub.user?.name)
+                    ? sub.user!.name
+                    : resolved.assigneeName;
 
                   return (
                     <tr
                       key={sub.id}
                       className="hover:bg-border-subtle/30 transition-colors group cursor-pointer"
-                      onClick={() => parent && setSelectedTaskForReview(parent)}
+                      onClick={() =>
+                        setDetailsContext({
+                          task: parent || null,
+                          taskId: parent?.id || sub.taskId,
+                          submission: sub,
+                        })
+                      }
                     >
                       <td className="py-4 px-6">
-                        <div className="min-w-0 max-w-xs">
+                        <div className="min-w-0 max-w-xs space-y-1">
                           <p className="font-bold text-text-primary group-hover:text-brand-accent transition-colors truncate text-sm">
                             {safeString(parent?.title, "Task Deliverable")}
                           </p>
-                          <p className="text-[11px] text-gray-400 truncate flex items-center gap-1 mt-0.5">
-                            <Building2 className="w-3 h-3 text-gray-400 shrink-0" />
-                            <span className="truncate">
-                              {resolved.companyName}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[11px] text-gray-400 truncate flex items-center gap-1">
+                              <Building2 className="w-3 h-3 text-gray-400 shrink-0" />
+                              <span className="truncate">
+                                {resolved.companyName}
+                              </span>
                             </span>
-                          </p>
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${resolved.assetProfile.badgeClass}`}
+                            >
+                              <Layers className="w-2.5 h-2.5 shrink-0" />
+                              <span>{resolved.assetProfile.departmentName}</span>
+                            </span>
+                          </div>
                         </div>
                       </td>
 
                       <td className="py-4 px-6 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1.5 font-medium text-text-primary">
-                          <User className="w-3.5 h-3.5 text-gray-400" />
-                          <span>
-                            {sub.submittedBy?.name ||
-                              sub.user?.name ||
-                              resolved.assigneeName}
+                        <div className="min-w-0">
+                          <span className="inline-flex items-center gap-1.5 font-medium text-text-primary">
+                            <User className="w-3.5 h-3.5 text-gray-400" />
+                            <span>{submitterName}</span>
                           </span>
-                        </span>
+                        </div>
                       </td>
 
                       <td className="py-4 px-6 whitespace-nowrap">
-                        {videoHref ? (
+                        {media.href ? (
                           <a
-                            href={videoHref}
+                            href={media.href}
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 font-semibold text-xs hover:bg-blue-500/20 transition-colors"
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold text-xs transition-colors ${
+                              media.isVideo
+                                ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20"
+                                : "bg-purple-500/10 text-purple-600 dark:text-purple-400 hover:bg-purple-500/20"
+                            }`}
                           >
-                            <Video className="w-3.5 h-3.5" />
-                            <span>View Video Cut</span>
-                            <ExternalLink className="w-3 h-3 opacity-60" />
-                          </a>
-                        ) : sub.fileUrl ? (
-                          <a
-                            href={sub.fileUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 font-semibold text-xs hover:bg-purple-500/20 transition-colors"
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                            <span>{sub.originalName || "Download File"}</span>
-                            <ExternalLink className="w-3 h-3 opacity-60" />
+                            {media.isVideo ? (
+                              <Video className="w-3.5 h-3.5 shrink-0" />
+                            ) : (
+                              <FileText className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            <span className="max-w-[170px] truncate">
+                              {media.isVideo
+                                ? resolved.assetProfile.deliverableLinkBadge
+                                : sub.originalName ||
+                                  resolved.assetProfile.deliverableFileBadge}
+                            </span>
+                            <ExternalLink className="w-3 h-3 opacity-60 shrink-0" />
                           </a>
                         ) : (
-                          <span className="text-gray-400 text-xs italic">
-                            Notes only
+                          <span className="text-gray-400 text-xs font-medium">
+                            {resolved.assetProfile.notesOnlyLabel}
                           </span>
                         )}
                       </td>
@@ -629,9 +651,9 @@ export default function TaskSubmissionsPage() {
                       </td>
 
                       <td className="py-4 px-6 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono font-bold text-xs">
-                          <DollarSign className="w-3.5 h-3.5" />
-                          <span>{resolved.rateUsd.toFixed(2)}</span>
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono font-bold text-xs">
+                          <Banknote className="w-3.5 h-3.5" />
+                          <span>{formatEtb(resolved.rateEtb)}</span>
                         </span>
                       </td>
 
@@ -659,17 +681,35 @@ export default function TaskSubmissionsPage() {
                       </td>
 
                       <td className="py-4 px-6 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (parent) setSelectedTaskForReview(parent);
-                          }}
-                          className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-bg-app border border-border-subtle hover:border-brand-accent/50 text-xs font-semibold text-text-primary hover:text-brand-accent transition-colors inline-flex items-center gap-1 cursor-pointer"
+                        <div
+                          className="inline-flex items-center gap-1.5"
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          <span>Review &amp; Approve</span>
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDetailsContext({
+                                task: parent || null,
+                                taskId: parent?.id || sub.taskId,
+                                submission: sub,
+                              })
+                            }
+                            className="min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold text-gray-600 dark:text-gray-300 hover:text-brand-primary dark:hover:text-brand-accent hover:bg-brand-primary/5 dark:hover:bg-brand-accent/10 transition-colors inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <span>Details</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (parent) setSelectedTaskForReview(parent);
+                            }}
+                            className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-bg-app border border-border-subtle hover:border-brand-accent/50 text-xs font-semibold text-text-primary hover:text-brand-accent transition-colors inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <span>Review &amp; Approve</span>
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -698,33 +738,48 @@ export default function TaskSubmissionsPage() {
               const parent = sub.parentTask;
               const resolved = resolveNames(parent);
               const status = parent?.status || sub.status || "SUBMITTED";
-              const videoHref = sub.url || sub.videoUrl;
+              const media = getSubmissionMedia(sub, resolved.assetProfile);
+              const submitterName = isCleanDisplayName(sub.submittedBy?.name)
+                ? sub.submittedBy!.name
+                : isCleanDisplayName(sub.user?.name)
+                ? sub.user!.name
+                : resolved.assigneeName;
 
               return (
                 <div
                   key={sub.id}
-                  onClick={() => parent && setSelectedTaskForReview(parent)}
+                  onClick={() =>
+                    setDetailsContext({
+                      task: parent || null,
+                      taskId: parent?.id || sub.taskId,
+                      submission: sub,
+                    })
+                  }
                   className="p-4 sm:p-5 space-y-3 cursor-pointer hover:bg-border-subtle/20"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <p className="text-[10px] font-bold text-brand-accent uppercase truncate">
-                        {resolved.companyName}
-                      </p>
+                      <div className="flex items-center gap-2 flex-wrap mb-0.5">
+                        <p className="text-[10px] font-bold text-brand-accent uppercase truncate">
+                          {resolved.companyName}
+                        </p>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${resolved.assetProfile.badgeClass}`}
+                        >
+                          {resolved.assetProfile.departmentName}
+                        </span>
+                      </div>
                       <h4 className="font-bold text-text-primary text-sm truncate">
                         {safeString(parent?.title, "Task Deliverable")}
                       </h4>
                       <p className="text-xs text-gray-400 mt-0.5 truncate">
-                        By{" "}
-                        {sub.submittedBy?.name ||
-                          sub.user?.name ||
-                          resolved.assigneeName}
+                        By {submitterName}
                       </p>
                     </div>
 
                     <div className="text-right shrink-0 space-y-1">
                       <span className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg inline-block">
-                        ${resolved.rateUsd.toFixed(2)}
+                        {formatEtb(resolved.rateEtb)}
                       </span>
                       <div>
                         <span
@@ -744,50 +799,58 @@ export default function TaskSubmissionsPage() {
                     </div>
                   </div>
 
-                  {videoHref && (
+                  {media.href && (
                     <a
-                      href={videoHref}
+                      href={media.href}
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
                       className="min-h-[44px] flex items-center justify-between gap-2 p-2.5 rounded-xl bg-bg-app border border-border-subtle text-xs font-mono text-blue-500 hover:underline"
                     >
-                      <span className="truncate">{videoHref}</span>
-                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                    </a>
-                  )}
-
-                  {!videoHref && sub.fileUrl && (
-                    <a
-                      href={sub.fileUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      className="min-h-[44px] flex items-center justify-between gap-2 p-2.5 rounded-xl bg-bg-app border border-border-subtle text-xs font-mono text-purple-500 hover:underline"
-                    >
                       <span className="truncate">
-                        {sub.originalName || sub.fileUrl}
+                        {media.isVideo
+                          ? `${resolved.assetProfile.deliverableLinkBadge}: ${media.href}`
+                          : sub.originalName ||
+                            resolved.assetProfile.deliverableFileBadge}
                       </span>
                       <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                     </a>
                   )}
 
-                  <div className="flex items-center justify-between pt-2 border-t border-border-subtle/50">
+                  <div className="flex items-center justify-between pt-2 border-t border-border-subtle/50 gap-2">
                     <span className="text-[10px] font-mono text-gray-400">
                       {safeDateTime(sub.createdAt)}
                     </span>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (parent) setSelectedTaskForReview(parent);
-                      }}
-                      className="min-h-[44px] px-2 text-xs font-bold text-brand-accent flex items-center gap-1 cursor-pointer"
+                    <div
+                      className="flex items-center gap-1"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      <span>Review Details</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDetailsContext({
+                            task: parent || null,
+                            taskId: parent?.id || sub.taskId,
+                            submission: sub,
+                          })
+                        }
+                        className="min-h-[44px] px-2.5 text-xs font-semibold text-gray-500 dark:text-gray-300 hover:text-brand-accent cursor-pointer"
+                      >
+                        Details
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (parent) setSelectedTaskForReview(parent);
+                        }}
+                        className="min-h-[44px] px-2 text-xs font-bold text-brand-accent flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>Review</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -805,6 +868,19 @@ export default function TaskSubmissionsPage() {
         resolvedNames={
           selectedTaskForReview ? resolveNames(selectedTaskForReview) : undefined
         }
+      />
+
+      {/* Deliverable Details Drawer */}
+      <DeliverableDetailsDrawer
+        isOpen={!!detailsContext}
+        onClose={() => setDetailsContext(null)}
+        context={detailsContext}
+        companiesMap={companiesMap}
+        servicesMap={servicesMap}
+        tiersMap={tiersMap}
+        usersMap={usersMap}
+        primaryActionLabel="Open Review & Approval"
+        onPrimaryAction={(t) => setSelectedTaskForReview(t)}
       />
     </div>
   );

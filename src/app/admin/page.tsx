@@ -23,6 +23,8 @@ import {
   Company,
   ContactRequest,
   CurrentPayrollCycleResponse,
+  ServiceDepartment,
+  ServiceTier,
   Task,
   UserResponseDto,
 } from "@/types/api.types";
@@ -30,17 +32,20 @@ import taskService from "@/services/taskService";
 import companyService from "@/services/companyService";
 import contactService from "@/services/contactService";
 import payrollService from "@/services/payrollService";
+import serviceDepartmentService from "@/services/serviceDepartmentService";
 import userService from "@/services/userService";
 import { useToast } from "@/contexts/ToastContext";
 import TaskDrawer from "@/components/tasks/TaskDrawer";
 import TaskSubmissionDrawer from "@/components/tasks/TaskSubmissionDrawer";
 import {
   extractErrorMessage,
+  formatEtb,
   safeDate,
-  safeNumber,
   safeString,
   settledValue,
 } from "@/utils/apiHelpers";
+import { resolveTaskDetails } from "@/utils/workspaceHelpers";
+import { hydratePayrollData } from "@/utils/payrollHydration";
 
 export default function AdminOverviewPage() {
   const toast = useToast();
@@ -54,6 +59,10 @@ export default function AdminOverviewPage() {
   );
   const [usersMap, setUsersMap] = useState<Record<string, UserResponseDto>>({});
   const [companiesMap, setCompaniesMap] = useState<Record<string, Company>>({});
+  const [servicesMap, setServicesMap] = useState<
+    Record<string, ServiceDepartment>
+  >({});
+  const [tiersMap, setTiersMap] = useState<Record<string, ServiceTier>>({});
 
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -71,8 +80,9 @@ export default function AdminOverviewPage() {
         taskService.getAllTasks(),
         companyService.getAllCompanies(),
         contactService.getAllContacts(),
-        payrollService.getCurrentCycle(130),
+        payrollService.getCurrentCycle(),
         userService.getAllUsers(),
+        serviceDepartmentService.getAllServices(true),
       ]);
 
       if (!mountedRef.current) return;
@@ -97,6 +107,7 @@ export default function AdminOverviewPage() {
       const fetchedPayroll =
         results[3].status === "fulfilled" ? results[3].value : null;
       const fetchedUsers = settledValue(results[4], []);
+      const fetchedServices = settledValue(results[5], []);
 
       setTasks(Array.isArray(fetchedTasks) ? fetchedTasks : []);
       setCompanies(Array.isArray(fetchedCompanies) ? fetchedCompanies : []);
@@ -118,6 +129,25 @@ export default function AdminOverviewPage() {
         });
       }
       setCompaniesMap(cMap);
+
+      const sMap: Record<string, ServiceDepartment> = {};
+      const tMap: Record<string, ServiceTier> = {};
+      if (Array.isArray(fetchedServices)) {
+        fetchedServices.forEach((s) => {
+          if (!s?.id) return;
+          sMap[s.id] = s;
+          const tiers = Array.isArray(s.tiers)
+            ? s.tiers
+            : Array.isArray(s.pricingTiers)
+            ? s.pricingTiers
+            : [];
+          tiers.forEach((t) => {
+            if (t?.id) tMap[t.id] = t;
+          });
+        });
+      }
+      setServicesMap(sMap);
+      setTiersMap(tMap);
 
       setLoading(false);
       setIsRefreshing(false);
@@ -142,20 +172,8 @@ export default function AdminOverviewPage() {
     void loadExecutiveData(true);
   };
 
-  const resolveNames = (t: Task) => {
-    const comp = t.company || (t.companyId ? companiesMap[t.companyId] : undefined);
-    const user =
-      t.assignedTo || (t.assignedToId ? usersMap[t.assignedToId] : undefined);
-
-    return {
-      companyName: safeString(comp?.companyName, "Client Account"),
-      assigneeName: safeString(user?.name, "Unassigned"),
-      rateUsd: safeNumber(
-        t.rateLockedUsd ?? t.defaultRateUsd ?? t.tier?.defaultRateUsd,
-        0
-      ),
-    };
-  };
+  const resolveNames = (t: Task) =>
+    resolveTaskDetails(t, companiesMap, servicesMap, tiersMap, usersMap);
 
   // Metrics
   const activeTasksCount = tasks.filter((t) => t?.status !== "APPROVED").length;
@@ -165,19 +183,14 @@ export default function AdminOverviewPage() {
   const companiesCount = companies.length;
   const pendingInquiriesCount = contacts.length;
 
-  const payrollUsd = payroll
-    ? safeNumber(payroll.totalUsd, 0)
-    : tasks
-        .filter((t) => t?.status === "APPROVED")
-        .reduce(
-          (sum, t) =>
-            sum + safeNumber(t.rateLockedUsd ?? t.defaultRateUsd, 0),
-          0
-        );
-
-  const payrollEtb = payroll
-    ? safeNumber(payroll.totalEtb, payrollUsd * safeNumber(payroll.etbRate, 130))
-    : payrollUsd * 130;
+  const hydratedPayroll = hydratePayrollData(payroll, {
+    tasks,
+    companiesMap,
+    servicesMap,
+    tiersMap,
+    usersMap,
+  });
+  const payrollEtb = hydratedPayroll.totalEtb;
 
   const containerVariants = {
     hidden: { opacity: 0 },
@@ -499,7 +512,7 @@ export default function AdminOverviewPage() {
                     <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
                       <div className="text-right">
                         <span className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-lg inline-block">
-                          ${resolved.rateUsd.toFixed(2)}
+                          {formatEtb(resolved.rateEtb)}
                         </span>
                       </div>
 
@@ -571,26 +584,23 @@ export default function AdminOverviewPage() {
                     Active Approved Total
                   </span>
                   <span className="text-2xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5 block">
-                    ${payrollUsd.toFixed(2)} USD
+                    {formatEtb(payrollEtb)}
                   </span>
                 </div>
 
                 <div className="text-right">
                   <span className="text-[10px] text-gray-400 uppercase tracking-wider block font-bold">
-                    Exchange (ETB)
+                    Deliverables
                   </span>
                   <span className="text-sm font-bold font-mono text-text-primary mt-0.5 block">
-                    {payrollEtb.toLocaleString(undefined, {
-                      maximumFractionDigits: 2,
-                    })}{" "}
-                    ETB
+                    {hydratedPayroll.approvedCount} Approved
                   </span>
                 </div>
               </div>
 
-              {payroll?.message && (
+              {hydratedPayroll.message && (
                 <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed italic px-1">
-                  &ldquo;{payroll.message}&rdquo;
+                  &ldquo;{hydratedPayroll.message}&rdquo;
                 </p>
               )}
             </div>

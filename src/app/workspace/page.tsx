@@ -12,7 +12,7 @@ import {
   ArrowRight,
   Building2,
   Calendar,
-  DollarSign,
+  Banknote,
   AlertTriangle,
   AlertCircle,
   Video,
@@ -20,11 +20,12 @@ import {
   ExternalLink,
   Layers,
   Wallet,
+  ChevronRight,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import AnimatedCounter from "@/components/dashboard/AnimatedCounter";
-import { safeDateTime, safeString } from "@/utils/apiHelpers";
+import { formatEtb, safeDateTime, safeString } from "@/utils/apiHelpers";
 import {
   getLatestRevisionFeedback,
   getSubmissionMedia,
@@ -47,6 +48,7 @@ export default function WorkspaceOverviewPage() {
     loadError,
     refreshWorkspace,
     openSubmitDrawer,
+    openDetailsDrawer,
   } = useWorkspace();
 
   const firstName =
@@ -286,11 +288,11 @@ export default function WorkspaceOverviewPage() {
               </div>
               <span className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                 <Wallet className="w-3.5 h-3.5" />
-                <span>${metrics.approvedLockedUsd.toFixed(2)}</span>
+                <span>{formatEtb(metrics.approvedLockedEtb)}</span>
               </span>
             </div>
             <p className="text-xs text-gray-400 mt-1">
-              Greenlit • Locked rate total
+              Greenlit • Active cycle ETB payout
             </p>
           </Link>
         </motion.div>
@@ -360,12 +362,7 @@ export default function WorkspaceOverviewPage() {
                 return (
                   <div
                     key={task.id}
-                    onClick={() =>
-                      openSubmitDrawer({
-                        task,
-                        focusForm: task.status !== "SUBMITTED",
-                      })
-                    }
+                    onClick={() => openDetailsDrawer({ task })}
                     className="p-5 hover:bg-border-subtle/20 transition-colors cursor-pointer space-y-3"
                   >
                     <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
@@ -378,6 +375,13 @@ export default function WorkspaceOverviewPage() {
                               className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`}
                             />
                             <span>{statusMeta.label}</span>
+                          </span>
+
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${info.assetProfile.badgeClass}`}
+                          >
+                            <Layers className="w-2.5 h-2.5" />
+                            <span>{info.assetProfile.departmentName}</span>
                           </span>
 
                           {task.isUrgent && (
@@ -398,12 +402,11 @@ export default function WorkspaceOverviewPage() {
                         </h3>
 
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
-                          <span className="flex items-center gap-1">
-                            <Layers className="w-3 h-3 text-gray-400" />
-                            <span>
-                              {info.serviceName} • {info.tierName}
+                          {info.tierName !== "—" && (
+                            <span className="flex items-center gap-1">
+                              <span>Tier: {info.tierName}</span>
                             </span>
-                          </span>
+                          )}
                           <span
                             className={`flex items-center gap-1 font-mono ${
                               info.isOverdue ? "text-red-500 font-bold" : ""
@@ -419,44 +422,54 @@ export default function WorkspaceOverviewPage() {
                         className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono font-bold text-xs">
-                          <DollarSign className="w-3.5 h-3.5" />
-                          <span>{info.rateUsd.toFixed(2)}</span>
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono font-bold text-xs">
+                          <Banknote className="w-3.5 h-3.5" />
+                          <span>{formatEtb(info.rateEtb)}</span>
                         </span>
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openSubmitDrawer({
-                              task,
-                              focusForm: task.status !== "SUBMITTED",
-                            })
-                          }
-                          className={`min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                            task.status === "REVISION"
-                              ? "bg-amber-600 hover:bg-amber-700 text-white shadow-sm"
-                              : task.status === "SUBMITTED"
-                              ? "bg-bg-app border border-border-subtle hover:border-brand-accent/50 text-text-primary"
-                              : "bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary shadow-sm"
-                          }`}
-                        >
-                          {task.status === "REVISION" ? (
-                            <>
-                              <RotateCcw className="w-3.5 h-3.5" />
-                              <span>Submit Revision</span>
-                            </>
-                          ) : task.status === "SUBMITTED" ? (
-                            <>
-                              <Clock className="w-3.5 h-3.5" />
-                              <span>View Work</span>
-                            </>
-                          ) : (
-                            <>
-                              <Send className="w-3.5 h-3.5" />
-                              <span>Submit Work</span>
-                            </>
-                          )}
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openDetailsDrawer({ task })}
+                            className="min-h-[44px] sm:min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-gray-600 dark:text-gray-300 hover:text-brand-primary dark:hover:text-brand-accent hover:bg-brand-primary/5 dark:hover:bg-brand-accent/10 transition-colors inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <span>Details</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openSubmitDrawer({
+                                task,
+                                focusForm: task.status !== "SUBMITTED",
+                              })
+                            }
+                            className={`min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                              task.status === "REVISION"
+                                ? "bg-amber-600 hover:bg-amber-700 text-white shadow-sm"
+                                : task.status === "SUBMITTED"
+                                ? "bg-bg-app border border-border-subtle hover:border-brand-accent/50 text-text-primary"
+                                : "bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary shadow-sm"
+                            }`}
+                          >
+                            {task.status === "REVISION" ? (
+                              <>
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>Submit Revision</span>
+                              </>
+                            ) : task.status === "SUBMITTED" ? (
+                              <>
+                                <Clock className="w-3.5 h-3.5" />
+                                <span>View Work</span>
+                              </>
+                            ) : (
+                              <>
+                                <Send className="w-3.5 h-3.5" />
+                                <span>Submit Work</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
                       </div>
                     </div>
 
@@ -513,7 +526,7 @@ export default function WorkspaceOverviewPage() {
                   No deliverables submitted yet
                 </p>
                 <p className="text-xs text-gray-500 dark:text-gray-400 max-w-xs mx-auto">
-                  When you submit a video cut or document for an assigned task, its review progress appears here.
+                  When you submit a deliverable for an assigned task, its review progress appears here.
                 </p>
               </div>
             ) : (
@@ -527,7 +540,7 @@ export default function WorkspaceOverviewPage() {
                       tiersMap
                     )
                   : null;
-                const media = getSubmissionMedia(sub);
+                const media = getSubmissionMedia(sub, info?.assetProfile);
                 const effectiveStatus = sub.isLatestForTask
                   ? parent?.status || sub.status || "SUBMITTED"
                   : sub.adminFeedback
@@ -539,23 +552,30 @@ export default function WorkspaceOverviewPage() {
                   <div
                     key={sub.id}
                     onClick={() =>
-                      parent &&
-                      openSubmitDrawer({
-                        task: parent,
-                        focusForm: parent.status === "REVISION",
+                      openDetailsDrawer({
+                        task: parent || null,
+                        taskId: parent?.id || sub.taskId,
+                        submission: sub,
                       })
                     }
                     className="p-4 sm:p-5 hover:bg-border-subtle/20 transition-colors cursor-pointer space-y-2"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-[10px] font-mono font-bold text-gray-400">
                             v{sub.version ?? 1}
                           </span>
                           <span className="text-[11px] font-semibold text-brand-primary dark:text-brand-accent truncate">
-                            {info?.companyName || "Client Account"}
+                            {info?.companyName || "—"}
                           </span>
+                          {info && (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${info.assetProfile.badgeClass}`}
+                            >
+                              {info.assetProfile.departmentName}
+                            </span>
+                          )}
                         </div>
                         <p className="font-bold text-text-primary text-xs sm:text-sm truncate mt-0.5">
                           {safeString(parent?.title, "Deliverable Submission")}
@@ -580,7 +600,7 @@ export default function WorkspaceOverviewPage() {
                           target="_blank"
                           rel="noopener noreferrer"
                           onClick={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-1.5 font-semibold text-blue-600 dark:text-blue-400 hover:underline truncate max-w-[65%]"
+                          className="inline-flex items-center gap-1.5 font-semibold text-blue-600 dark:text-blue-400 hover:underline truncate max-w-[55%]"
                         >
                           {media.isVideo ? (
                             <Video className="w-3.5 h-3.5 shrink-0" />
@@ -591,12 +611,31 @@ export default function WorkspaceOverviewPage() {
                           <ExternalLink className="w-3 h-3 shrink-0 opacity-70" />
                         </a>
                       ) : (
-                        <span className="text-gray-400">Submitted note</span>
+                        <span className="text-gray-400">{media.label}</span>
                       )}
 
-                      <span className="font-mono text-gray-400 shrink-0">
-                        {safeDateTime(sub.createdAt)}
-                      </span>
+                      <div
+                        className="flex items-center gap-2 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <span className="font-mono text-gray-400">
+                          {safeDateTime(sub.createdAt)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openDetailsDrawer({
+                              task: parent || null,
+                              taskId: parent?.id || sub.taskId,
+                              submission: sub,
+                            })
+                          }
+                          className="min-h-[32px] px-2 py-1 rounded-lg text-xs font-semibold text-brand-primary dark:text-brand-accent hover:bg-brand-primary/10 inline-flex items-center gap-0.5 cursor-pointer"
+                        >
+                          <span>Details</span>
+                          <ChevronRight className="w-3 h-3" />
+                        </button>
+                      </div>
                     </div>
 
                     {sub.adminFeedback && (

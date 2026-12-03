@@ -5,12 +5,27 @@ import {
   ServiceTier,
   UpdateServiceDto,
 } from "@/types/api.types";
-import { safeNumber, unwrapItem, unwrapList } from "@/utils/apiHelpers";
+import {
+  pickMonetaryAmount,
+  unwrapItem,
+  unwrapList,
+} from "@/utils/apiHelpers";
 
 function normalizeTier(tier: ServiceTier): ServiceTier {
+  const resolvedRate = pickMonetaryAmount(
+    tier.defaultRateEtb,
+    tier.rateEtb,
+    tier.defaultRate,
+    tier.rate,
+    tier.price,
+    tier.amount,
+    tier.defaultRateUsd,
+    tier.rateUsd
+  );
   return {
     ...tier,
-    defaultRateUsd: safeNumber(tier.defaultRateUsd),
+    defaultRateUsd: resolvedRate,
+    defaultRateEtb: resolvedRate,
     isActive: tier.isActive ?? true,
   };
 }

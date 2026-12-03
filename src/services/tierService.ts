@@ -1,7 +1,11 @@
 import apiClient from "./apiClient";
 import serviceDepartmentService from "./serviceDepartmentService";
 import { CreateServiceTierDto, ServiceTier } from "@/types/api.types";
-import { safeNumber, unwrapItem } from "@/utils/apiHelpers";
+import {
+  pickMonetaryAmount,
+  safeNumber,
+  unwrapItem,
+} from "@/utils/apiHelpers";
 
 /**
  * Service Tier Service consuming /services/{id}/tiers and /services/tiers/{tierId}/status endpoints.
@@ -18,9 +22,20 @@ export const tierService = {
         ? s.pricingTiers
         : [];
       for (const t of tiersList) {
+        const rateEtb = pickMonetaryAmount(
+          t.defaultRateEtb,
+          t.rateEtb,
+          t.defaultRate,
+          t.rate,
+          t.price,
+          t.amount,
+          t.defaultRateUsd,
+          t.rateUsd
+        );
         flattenedTiers.push({
           ...t,
-          defaultRateUsd: safeNumber(t.defaultRateUsd),
+          defaultRateUsd: rateEtb,
+          defaultRateEtb: rateEtb,
           isActive: t.isActive ?? true,
           serviceId: s.id,
           serviceName: s.name,
@@ -36,17 +51,29 @@ export const tierService = {
     serviceId: string,
     dto: CreateServiceTierDto
   ): Promise<ServiceTier> {
+    const rate = safeNumber(dto.defaultRateUsd);
     const response = await apiClient.post<unknown>(
       `/services/${serviceId}/tiers`,
       {
         name: dto.name.trim(),
-        defaultRateUsd: safeNumber(dto.defaultRateUsd),
+        defaultRateUsd: rate,
       }
     );
     const item = unwrapItem<ServiceTier>(response.data);
+    const resolvedRate = pickMonetaryAmount(
+      item?.defaultRateEtb,
+      item?.rateEtb,
+      item?.defaultRate,
+      item?.rate,
+      item?.price,
+      item?.amount,
+      item?.defaultRateUsd,
+      rate
+    );
     return {
       ...item,
-      defaultRateUsd: safeNumber(item?.defaultRateUsd, safeNumber(dto.defaultRateUsd)),
+      defaultRateUsd: resolvedRate,
+      defaultRateEtb: resolvedRate,
     };
   },
 
@@ -62,9 +89,19 @@ export const tierService = {
       }
     );
     const item = unwrapItem<ServiceTier>(response.data);
+    const resolvedRate = pickMonetaryAmount(
+      item?.defaultRateEtb,
+      item?.rateEtb,
+      item?.defaultRate,
+      item?.rate,
+      item?.price,
+      item?.amount,
+      item?.defaultRateUsd
+    );
     return {
       ...item,
-      defaultRateUsd: safeNumber(item?.defaultRateUsd),
+      defaultRateUsd: resolvedRate,
+      defaultRateEtb: resolvedRate,
     };
   },
 };

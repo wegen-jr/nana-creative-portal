@@ -20,6 +20,8 @@ import {
   WorkspaceMetrics,
 } from "@/hooks/useWorkspaceData";
 import { SubmissionWithTask } from "@/utils/workspaceHelpers";
+import { HydratedPayrollSummary } from "@/utils/payrollHydration";
+import { DeliverableDetailsContext } from "@/components/common/DeliverableDetailsDrawer";
 
 interface DrawerOptions {
   task?: Task | null;
@@ -34,6 +36,7 @@ interface WorkspaceContextValue {
   servicesMap: Record<string, ServiceDepartment>;
   tiersMap: Record<string, ServiceTier>;
   currentPayroll: CurrentPayrollCycleResponse | null;
+  hydratedPayroll: HydratedPayrollSummary;
   metrics: WorkspaceMetrics;
   loading: boolean;
   isRefreshing: boolean;
@@ -44,6 +47,9 @@ interface WorkspaceContextValue {
   focusSubmissionForm: boolean;
   openSubmitDrawer: (options?: DrawerOptions) => void;
   closeSubmitDrawer: () => void;
+  detailsContext: DeliverableDetailsContext | null;
+  openDetailsDrawer: (ctx: DeliverableDetailsContext) => void;
+  closeDetailsDrawer: () => void;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | undefined>(
@@ -61,6 +67,8 @@ export function WorkspaceProvider({
     null
   );
   const [focusSubmissionForm, setFocusSubmissionForm] = useState(false);
+  const [detailsContext, setDetailsContext] =
+    useState<DeliverableDetailsContext | null>(null);
 
   const openSubmitDrawer = useCallback((options?: DrawerOptions) => {
     setSelectedDrawerTask(options?.task ?? null);
@@ -74,6 +82,14 @@ export function WorkspaceProvider({
     setFocusSubmissionForm(false);
   }, []);
 
+  const openDetailsDrawer = useCallback((ctx: DeliverableDetailsContext) => {
+    setDetailsContext(ctx);
+  }, []);
+
+  const closeDetailsDrawer = useCallback(() => {
+    setDetailsContext(null);
+  }, []);
+
   const value = useMemo<WorkspaceContextValue>(
     () => ({
       ...workspaceData,
@@ -82,6 +98,9 @@ export function WorkspaceProvider({
       focusSubmissionForm,
       openSubmitDrawer,
       closeSubmitDrawer,
+      detailsContext,
+      openDetailsDrawer,
+      closeDetailsDrawer,
     }),
     [
       workspaceData,
@@ -90,6 +109,9 @@ export function WorkspaceProvider({
       focusSubmissionForm,
       openSubmitDrawer,
       closeSubmitDrawer,
+      detailsContext,
+      openDetailsDrawer,
+      closeDetailsDrawer,
     ]
   );
 

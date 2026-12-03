@@ -6,7 +6,7 @@ import {
   Search,
   RefreshCw,
   Tags,
-  DollarSign,
+  Banknote,
   Briefcase,
   Filter,
   CheckCircle2,
@@ -24,10 +24,11 @@ import ServiceDrawer from "@/components/services/ServiceDrawer";
 import ConfirmationModal from "@/components/common/ConfirmationModal";
 import {
   extractErrorMessage,
-  safeNumber,
+  formatEtb,
   safeString,
   settledValue,
 } from "@/utils/apiHelpers";
+import { resolveTierRateEtb } from "@/utils/workspaceHelpers";
 
 export default function TiersManagementPage() {
   const toast = useToast();
@@ -163,12 +164,10 @@ export default function TiersManagementPage() {
 
   const totalTiers = tiers.length;
   const activeTiers = tiers.filter((t) => Boolean(t?.isActive)).length;
-  const avgRateUsd =
+  const avgRateEtb =
     totalTiers > 0
-      ? tiers.reduce(
-          (acc, curr) => acc + safeNumber(curr?.defaultRateUsd, 0),
-          0
-        ) / totalTiers
+      ? tiers.reduce((acc, curr) => acc + resolveTierRateEtb(curr), 0) /
+        totalTiers
       : 0;
 
   return (
@@ -186,7 +185,7 @@ export default function TiersManagementPage() {
             Pricing Tiers Management
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-xl">
-            Configure deliverable complexity tiers and lock standard creator compensation rates at task scheduling.
+            Configure deliverable complexity tiers and lock standard creator compensation rates in ETB at task scheduling.
           </p>
         </div>
 
@@ -280,19 +279,19 @@ export default function TiersManagementPage() {
             <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
               Average Rate
             </span>
-            <div className="text-2xl font-extrabold text-text-primary tracking-tight mt-1">
+            <div className="text-2xl font-extrabold text-text-primary tracking-tight mt-1 font-mono">
               {loading ? (
                 <div className="h-7 w-20 bg-border-subtle animate-pulse rounded" />
               ) : (
-                `$${avgRateUsd.toFixed(2)}`
+                formatEtb(avgRateEtb)
               )}
             </div>
             <p className="text-[11px] text-gray-400 mt-0.5">
-              Standard USD payout
+              Standard ETB payout
             </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-bg-app border border-border-subtle text-gray-500 flex items-center justify-center">
-            <DollarSign className="w-5 h-5 text-brand-accent" />
+            <Banknote className="w-5 h-5 text-brand-accent" />
           </div>
         </div>
       </div>
@@ -380,7 +379,7 @@ export default function TiersManagementPage() {
               <tr className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 <th className="py-4 px-6">Pricing Tier Name</th>
                 <th className="py-4 px-6">Parent Service Department</th>
-                <th className="py-4 px-6">Default Rate (USD)</th>
+                <th className="py-4 px-6">Default Rate (ETB)</th>
                 <th className="py-4 px-6">Status</th>
                 <th className="py-4 px-6 text-right">Actions</th>
               </tr>
@@ -466,11 +465,9 @@ export default function TiersManagementPage() {
                     </td>
 
                     <td className="py-4 px-6 whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono font-bold text-xs">
-                        <DollarSign className="w-3.5 h-3.5" />
-                        <span>
-                          {safeNumber(tier.defaultRateUsd).toFixed(2)}
-                        </span>
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono font-bold text-xs">
+                        <Banknote className="w-3.5 h-3.5" />
+                        <span>{formatEtb(resolveTierRateEtb(tier))}</span>
                       </div>
                     </td>
 
@@ -561,7 +558,7 @@ export default function TiersManagementPage() {
                   </div>
 
                   <div className="px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono font-bold text-xs shrink-0">
-                    ${safeNumber(tier.defaultRateUsd).toFixed(2)}
+                    {formatEtb(resolveTierRateEtb(tier))}
                   </div>
                 </div>
 

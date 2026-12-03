@@ -9,7 +9,7 @@ import {
   Link as LinkIcon,
   ExternalLink,
   Calendar,
-  DollarSign,
+  Banknote,
   Building2,
   FileText,
   AlertTriangle,
@@ -21,13 +21,14 @@ import {
   Sparkles,
   Check,
   Briefcase,
+  Layers,
 } from "lucide-react";
 import SlidingDrawer from "@/components/common/SlidingDrawer";
 import { Task, TaskSubmission } from "@/types/api.types";
 import taskSubmissionService from "@/services/taskSubmissionService";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useToast } from "@/contexts/ToastContext";
-import { safeDateTime, safeString } from "@/utils/apiHelpers";
+import { formatEtb, safeDateTime, safeString } from "@/utils/apiHelpers";
 import {
   deriveFilenameFromUrl,
   detectMediaKind,
@@ -113,6 +114,14 @@ export default function CreatorSubmissionDrawer() {
 
   const activeTaskId = activeTask?.id || "";
 
+  const resolved = useMemo(() => {
+    if (!activeTask) return null;
+    return resolveTaskDetails(activeTask, companiesMap, servicesMap, tiersMap);
+  }, [activeTask, companiesMap, servicesMap, tiersMap]);
+
+  const defaultModeForTask =
+    resolved?.assetProfile.defaultDeliverableMode || "VIDEO_LINK";
+
   // Initialize drawer state only when drawer opens or target task changes
   useEffect(() => {
     if (!isSubmitDrawerOpen) return;
@@ -134,7 +143,7 @@ export default function CreatorSubmissionDrawer() {
         setShowForm(true);
       }
 
-      setDeliverableMode("VIDEO_LINK");
+      setDeliverableMode(defaultModeForTask);
       setVideoUrl("");
       setFileUrl("");
       setOriginalName("");
@@ -146,7 +155,12 @@ export default function CreatorSubmissionDrawer() {
     return () => {
       cancelled = true;
     };
-  }, [isSubmitDrawerOpen, selectedDrawerTask, focusSubmissionForm]);
+  }, [
+    isSubmitDrawerOpen,
+    selectedDrawerTask,
+    focusSubmissionForm,
+    defaultModeForTask,
+  ]);
 
   const loadTaskSubmissions = useCallback(async (taskId: string) => {
     if (!taskId) {
@@ -199,11 +213,6 @@ export default function CreatorSubmissionDrawer() {
     }, 180);
     return () => clearInterval(timer);
   }, [isSubmitting]);
-
-  const resolved = useMemo(() => {
-    if (!activeTask) return null;
-    return resolveTaskDetails(activeTask, companiesMap, servicesMap, tiersMap);
-  }, [activeTask, companiesMap, servicesMap, tiersMap]);
 
   const statusMeta = useMemo(
     () => getTaskStatusMeta(activeTask?.status),
@@ -425,7 +434,7 @@ export default function CreatorSubmissionDrawer() {
 
         {activeTask && resolved ? (
           <>
-            {/* Status & Locked Rate Ribbon */}
+            {/* Status, Department & Locked ETB Rate Ribbon */}
             <div className="p-4 rounded-2xl bg-bg-app border border-border-subtle flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 flex-wrap">
                 <span
@@ -437,6 +446,13 @@ export default function CreatorSubmissionDrawer() {
                   <span>{statusMeta.label}</span>
                 </span>
 
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${resolved.assetProfile.badgeClass}`}
+                >
+                  <Layers className="w-3 h-3" />
+                  <span>{resolved.assetProfile.departmentName}</span>
+                </span>
+
                 {activeTask.isUrgent && (
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-500/10 text-red-500 border border-red-500/25 animate-pulse">
                     <AlertTriangle className="w-3 h-3" />
@@ -445,9 +461,9 @@ export default function CreatorSubmissionDrawer() {
                 )}
               </div>
 
-              <div className="flex items-center gap-1 text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1.5 rounded-xl">
-                <DollarSign className="w-4 h-4" />
-                <span>{resolved.rateUsd.toFixed(2)} USD</span>
+              <div className="flex items-center gap-1.5 text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1.5 rounded-xl">
+                <Banknote className="w-4 h-4" />
+                <span>{formatEtb(resolved.rateEtb)}</span>
               </div>
             </div>
 
@@ -491,7 +507,8 @@ export default function CreatorSubmissionDrawer() {
                   Service &amp; Tier
                 </span>
                 <p className="font-bold text-text-primary mt-1 truncate">
-                  {resolved.serviceName} • {resolved.tierName}
+                  {resolved.assetProfile.departmentName}
+                  {resolved.tierName !== "—" ? ` • ${resolved.tierName}` : ""}
                 </p>
               </div>
 
@@ -544,14 +561,14 @@ export default function CreatorSubmissionDrawer() {
               </div>
             )}
 
-            {/* Raw Footage / Assets URL */}
+            {/* Service-Adapted Source Assets URL */}
             {rawAssetsHref && (
               <div className="p-3.5 rounded-xl bg-bg-app border border-border-subtle flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <LinkIcon className="w-4 h-4 text-brand-accent shrink-0" />
                   <div className="min-w-0">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">
-                      Raw Footage &amp; Source Assets
+                      {resolved.assetProfile.sourceAssetLabel}
                     </span>
                     <p className="text-xs font-mono text-text-primary truncate">
                       {rawAssetsHref}
@@ -564,7 +581,7 @@ export default function CreatorSubmissionDrawer() {
                   rel="noopener noreferrer"
                   className="min-h-[44px] px-3.5 py-2 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold transition-colors flex items-center gap-1.5 shrink-0"
                 >
-                  <span>Open Assets</span>
+                  <span>{resolved.assetProfile.sourceAssetActionLabel}</span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               </div>
@@ -593,7 +610,7 @@ export default function CreatorSubmissionDrawer() {
                     Deliverable Approved &amp; Rate Locked
                   </p>
                   <p className="text-xs text-gray-200 mt-0.5">
-                    This task has been signed off for ${resolved.rateUsd.toFixed(2)} USD in the active payout cycle.
+                    This task has been signed off for {formatEtb(resolved.rateEtb)} in the active payout cycle.
                   </p>
                 </div>
               </div>
@@ -604,8 +621,8 @@ export default function CreatorSubmissionDrawer() {
                     <Sparkles className="w-4 h-4 text-brand-accent" />
                     <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider">
                       {activeTask.status === "REVISION"
-                        ? "Submit Revised Deliverable"
-                        : "Deliverable Submission"}
+                        ? `Submit Revised ${resolved.assetProfile.departmentName} Deliverable`
+                        : `${resolved.assetProfile.departmentName} Deliverable Submission`}
                     </h3>
                   </div>
 
@@ -625,7 +642,7 @@ export default function CreatorSubmissionDrawer() {
                     onSubmit={handleSubmitDeliverable}
                     className="p-4 sm:p-5 rounded-2xl bg-bg-app border border-brand-accent/40 space-y-4 shadow-sm"
                   >
-                    {/* Deliverable Media Switcher */}
+                    {/* Service-Adapted Deliverable Format Switcher */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <span className="text-xs font-bold text-text-primary">
                         Deliverable Format
@@ -644,8 +661,10 @@ export default function CreatorSubmissionDrawer() {
                               : "text-gray-500 dark:text-gray-400 hover:text-text-primary"
                           }`}
                         >
-                          <Video className="w-3.5 h-3.5" />
-                          <span>Video Link</span>
+                          <Video className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">
+                            {resolved.assetProfile.linkOptionLabel}
+                          </span>
                         </button>
                         <button
                           type="button"
@@ -659,8 +678,10 @@ export default function CreatorSubmissionDrawer() {
                               : "text-gray-500 dark:text-gray-400 hover:text-text-primary"
                           }`}
                         >
-                          <FileText className="w-3.5 h-3.5" />
-                          <span>Document / File</span>
+                          <FileText className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">
+                            {resolved.assetProfile.fileOptionLabel}
+                          </span>
                         </button>
                       </div>
                     </div>
@@ -678,7 +699,7 @@ export default function CreatorSubmissionDrawer() {
                             htmlFor="creator-video-url"
                             className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5"
                           >
-                            Video Link URL (YouTube, Google Drive, Vimeo)
+                            {resolved.assetProfile.linkInputLabel}
                           </label>
                           <input
                             id="creator-video-url"
@@ -689,7 +710,9 @@ export default function CreatorSubmissionDrawer() {
                               setVideoUrl(e.target.value);
                               setFormError(null);
                             }}
-                            placeholder="https://drive.google.com/file/d/..."
+                            placeholder={
+                              resolved.assetProfile.linkInputPlaceholder
+                            }
                             className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-border-subtle bg-bg-surface text-xs sm:text-sm font-mono text-text-primary outline-none focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
                           />
                         </div>
@@ -703,7 +726,10 @@ export default function CreatorSubmissionDrawer() {
                               <div className="min-w-0">
                                 <p className="text-[11px] font-bold text-text-primary flex items-center gap-1">
                                   <Check className="w-3 h-3 text-[#8CC63F]" />
-                                  <span>Link Ready for Preview</span>
+                                  <span>
+                                    {resolved.assetProfile.deliverableLinkBadge}{" "}
+                                    Ready
+                                  </span>
                                 </p>
                                 <p className="text-[11px] font-mono text-gray-400 truncate">
                                   {validatedVideoPreview}
@@ -729,7 +755,7 @@ export default function CreatorSubmissionDrawer() {
                             htmlFor="creator-file-url"
                             className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5"
                           >
-                            Hosted Document or Media File URL
+                            {resolved.assetProfile.fileInputLabel}
                           </label>
                           <input
                             id="creator-file-url"
@@ -737,7 +763,9 @@ export default function CreatorSubmissionDrawer() {
                             required
                             value={fileUrl}
                             onChange={(e) => handleFileUrlChange(e.target.value)}
-                            placeholder="https://drive.google.com/file/d/final-script.pdf"
+                            placeholder={
+                              resolved.assetProfile.fileInputPlaceholder
+                            }
                             className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-border-subtle bg-bg-surface text-xs sm:text-sm font-mono text-text-primary outline-none focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
                           />
                         </div>
@@ -747,14 +775,16 @@ export default function CreatorSubmissionDrawer() {
                             htmlFor="creator-file-name"
                             className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5"
                           >
-                            Document Name (Optional)
+                            Deliverable Filename (Optional)
                           </label>
                           <input
                             id="creator-file-name"
                             type="text"
                             value={originalName}
                             onChange={(e) => setOriginalName(e.target.value)}
-                            placeholder="final-script-v1.pdf"
+                            placeholder={
+                              resolved.assetProfile.fileNamePlaceholder
+                            }
                             className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-border-subtle bg-bg-surface text-xs sm:text-sm text-text-primary outline-none focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
                           />
                         </div>
@@ -769,7 +799,8 @@ export default function CreatorSubmissionDrawer() {
                               </div>
                               <div className="min-w-0">
                                 <p className="text-xs font-bold text-text-primary truncate">
-                                  {resolvedDocFilename || "Document Preview"}
+                                  {resolvedDocFilename ||
+                                    resolved.assetProfile.deliverableFileBadge}
                                 </p>
                                 <p className="text-[11px] font-mono text-gray-400 truncate">
                                   {validatedFilePreview}
@@ -790,13 +821,13 @@ export default function CreatorSubmissionDrawer() {
                       </div>
                     )}
 
-                    {/* Deliverable Notes */}
+                    {/* Service-Adapted Deliverable Notes */}
                     <div>
                       <label
                         htmlFor="creator-deliverable-notes"
                         className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5"
                       >
-                        Deliverable Notes
+                        {resolved.assetProfile.notesLabel}
                       </label>
                       <textarea
                         id="creator-deliverable-notes"
@@ -806,7 +837,7 @@ export default function CreatorSubmissionDrawer() {
                         placeholder={
                           activeTask.status === "REVISION"
                             ? "Describe the updates you made based on the revision feedback..."
-                            : "Share cut details, caption notes, or timestamps for the reviewer..."
+                            : resolved.assetProfile.notesPlaceholder
                         }
                         className="w-full p-3 rounded-xl border border-border-subtle bg-bg-surface text-xs sm:text-sm text-text-primary outline-none focus:border-brand-accent focus:ring-1 focus:ring-brand-accent resize-none"
                       />
@@ -882,13 +913,16 @@ export default function CreatorSubmissionDrawer() {
                     No deliverables submitted yet
                   </p>
                   <p className="text-[11px]">
-                    Submit your video cut or document link above to send it for admin sign-off.
+                    {resolved.assetProfile.emptyDeliverableHint}
                   </p>
                 </div>
               ) : (
                 <div className="space-y-3">
                   {liveSubmissions.map((sub, idx) => {
-                    const media = getSubmissionMedia(sub);
+                    const media = getSubmissionMedia(
+                      sub,
+                      resolved.assetProfile
+                    );
                     const versionLabel =
                       sub.version ?? liveSubmissions.length - idx;
 
@@ -898,9 +932,20 @@ export default function CreatorSubmissionDrawer() {
                         className="p-4 rounded-xl bg-bg-app border border-border-subtle space-y-2.5"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-extrabold text-text-primary">
-                            Version #{versionLabel}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-extrabold text-text-primary">
+                              Version #{versionLabel}
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${resolved.assetProfile.badgeClass}`}
+                            >
+                              {media.isVideo
+                                ? resolved.assetProfile.deliverableLinkBadge
+                                : media.isFile
+                                ? resolved.assetProfile.deliverableFileBadge
+                                : resolved.assetProfile.notesOnlyLabel}
+                            </span>
+                          </div>
                           <span className="text-[11px] font-mono text-gray-400">
                             {safeDateTime(sub.createdAt)}
                           </span>
@@ -936,7 +981,7 @@ export default function CreatorSubmissionDrawer() {
                         {sub.notes && (
                           <p className="text-xs text-gray-600 dark:text-gray-300 bg-bg-surface p-2.5 rounded-lg border border-border-subtle">
                             <span className="font-bold text-text-primary">
-                              Your Notes:{" "}
+                              {resolved.assetProfile.notesLabel}:{" "}
                             </span>
                             {sub.notes}
                           </p>

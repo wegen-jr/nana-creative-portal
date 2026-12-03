@@ -1,8 +1,21 @@
 import { AxiosError } from "axios";
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_V4_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(value: unknown): value is string {
+  return typeof value === "string" && UUID_REGEX.test(value.trim());
+}
+
+export function isUuidV4(value: unknown): value is string {
+  return typeof value === "string" && UUID_V4_REGEX.test(value.trim());
+}
+
 /**
  * Safely unwraps list payloads whether the backend returns a raw array
- * or a wrapped envelope such as { data: [...] }, { items: [...] }, or { results: [...] }.
+ * or a wrapped envelope such as { data: [...] }, { items: [...] }, or { tasks: [...] }.
  */
 export function unwrapList<T>(payload: unknown): T[] {
   if (Array.isArray(payload)) {
@@ -10,7 +23,20 @@ export function unwrapList<T>(payload: unknown): T[] {
   }
   if (payload && typeof payload === "object") {
     const obj = payload as Record<string, unknown>;
-    const candidateKeys = ["data", "items", "results", "records", "rows"];
+    const candidateKeys = [
+      "data",
+      "items",
+      "results",
+      "records",
+      "rows",
+      "tasks",
+      "companies",
+      "services",
+      "users",
+      "submissions",
+      "cycles",
+      "history",
+    ];
     for (const key of candidateKeys) {
       const candidate = obj[key];
       if (Array.isArray(candidate)) {
@@ -43,19 +69,48 @@ export function unwrapItem<T>(payload: unknown): T {
 }
 
 /**
- * Safely coerces numbers, numeric strings (such as decimal fields), or nullish values.
+ * Safely coerces numbers, numeric strings (such as decimal or comma-formatted fields), or nullish values.
  */
 export function safeNumber(value: unknown, fallback = 0): number {
   if (typeof value === "number") {
     return Number.isFinite(value) ? value : fallback;
   }
   if (typeof value === "string") {
-    const cleaned = value.trim();
+    const cleaned = value.trim().replace(/,/g, "");
     if (!cleaned) return fallback;
     const parsed = Number(cleaned);
     return Number.isFinite(parsed) ? parsed : fallback;
   }
   return fallback;
+}
+
+/**
+ * Picks the first positive (> 0) finite numeric value across candidate fields,
+ * falling back to 0 if none are positive.
+ */
+export function pickMonetaryAmount(...candidates: unknown[]): number {
+  for (const candidate of candidates) {
+    if (candidate === null || candidate === undefined || candidate === "") {
+      continue;
+    }
+    const num = safeNumber(candidate, NaN);
+    if (Number.isFinite(num) && num > 0) {
+      return num;
+    }
+  }
+  return 0;
+}
+
+/**
+ * Formats an API amount directly as Ethiopian Birr (ETB) without any currency conversion.
+ */
+export function formatEtb(value: unknown): string {
+  const num = safeNumber(value, 0);
+  const formatted = num.toLocaleString("en-US", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+  return `${formatted} ETB`;
 }
 
 /**

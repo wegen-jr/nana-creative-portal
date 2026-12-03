@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import {
   Loader2,
-  DollarSign,
+  Banknote,
   Tag,
   Briefcase,
   Plus,
@@ -93,7 +93,7 @@ export default function TierDrawer({
     const rateNum = parseFloat(defaultRateUsd);
     if (!defaultRateUsd || Number.isNaN(rateNum) || rateNum <= 0) {
       errors.defaultRateUsd =
-        "Please provide a valid default rate in USD (> 0).";
+        "Please provide a valid default rate in ETB (> 0).";
     }
 
     setFieldErrors(errors);
@@ -125,7 +125,7 @@ export default function TierDrawer({
       isOpen={isOpen}
       onClose={onClose}
       title="Add Pricing Tier"
-      subtitle="Bind a complexity deliverable tier and lock in its baseline payout rate."
+      subtitle="Bind a complexity deliverable tier and lock in its baseline payout rate in ETB."
     >
       <form onSubmit={handleSubmit} className="space-y-6">
         {!loadingServices && services.length === 0 ? (
@@ -250,13 +250,13 @@ export default function TierDrawer({
           )}
         </div>
 
-        {/* Default Rate (USD) */}
+        {/* Default Rate (ETB) */}
         <div>
           <label className="block text-xs font-bold text-text-primary uppercase tracking-wider mb-2">
-            Default Payout Rate (USD) <span className="text-red-500">*</span>
+            Default Payout Rate (ETB) <span className="text-red-500">*</span>
           </label>
           <div className="relative">
-            <DollarSign className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <Banknote className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <input
               type="number"
               step="0.01"
@@ -267,13 +267,16 @@ export default function TierDrawer({
                 if (fieldErrors.defaultRateUsd)
                   setFieldErrors((prev) => ({ ...prev, defaultRateUsd: "" }));
               }}
-              placeholder="e.g. 15.00"
-              className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-mono font-bold text-text-primary outline-none bg-bg-app transition-all placeholder:font-sans placeholder:font-normal placeholder:text-gray-400 ${
+              placeholder="e.g. 2500"
+              className={`w-full h-11 pl-10 pr-14 rounded-xl border text-xs font-mono font-bold text-text-primary outline-none bg-bg-app transition-all placeholder:font-sans placeholder:font-normal placeholder:text-gray-400 ${
                 fieldErrors.defaultRateUsd
                   ? "border-red-500 focus:ring-1 focus:ring-red-500"
                   : "border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
               }`}
             />
+            <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-gray-400 font-mono pointer-events-none">
+              ETB
+            </span>
           </div>
           {fieldErrors.defaultRateUsd ? (
             <p className="text-[11px] text-red-500 mt-1.5 font-medium">
@@ -281,7 +284,7 @@ export default function TierDrawer({
             </p>
           ) : (
             <p className="text-[11px] text-gray-400 mt-1.5">
-              Baseline creator/editor payout rate in USD locked onto tasks at creation.
+              Baseline creator/editor payout rate in ETB locked onto tasks at creation.
             </p>
           )}
         </div>

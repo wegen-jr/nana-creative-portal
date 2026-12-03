@@ -3,8 +3,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   Wallet,
-  DollarSign,
-  TrendingUp,
+  Banknote,
   RefreshCw,
   Building2,
   Lock,
@@ -13,24 +12,45 @@ import {
   AlertCircle,
   ChevronRight,
   Loader2,
+  Users,
+  Layers,
 } from "lucide-react";
 import {
+  Company,
   CurrentPayrollCycleResponse,
   PayrollCycle,
-  PayrollTaskItem,
+  ServiceDepartment,
+  ServiceTier,
+  Task,
+  UserResponseDto,
 } from "@/types/api.types";
 import payrollService from "@/services/payrollService";
+import taskService from "@/services/taskService";
+import companyService from "@/services/companyService";
+import serviceDepartmentService from "@/services/serviceDepartmentService";
+import userService from "@/services/userService";
 import { useToast } from "@/contexts/ToastContext";
 import AnimatedCounter from "@/components/dashboard/AnimatedCounter";
 import ConfirmationModal from "@/components/common/ConfirmationModal";
 import SlidingDrawer from "@/components/common/SlidingDrawer";
+import DeliverableDetailsDrawer, {
+  DeliverableDetailsContext,
+} from "@/components/common/DeliverableDetailsDrawer";
 import {
   extractErrorMessage,
+  formatEtb,
   safeDate,
   safeNumber,
   safeString,
   settledValue,
 } from "@/utils/apiHelpers";
+import {
+  hydrateArchivedCycle,
+  HydratedArchivedCycle,
+  HydratedPayrollClientGroup,
+  HydratedPayrollStaffGroup,
+  hydratePayrollData,
+} from "@/utils/payrollHydration";
 
 function getDefaultPeriodLabel(): string {
   const today = new Date();
@@ -60,13 +80,17 @@ export default function PayrollPage() {
   const [currentPayroll, setCurrentPayroll] =
     useState<CurrentPayrollCycleResponse | null>(null);
   const [payrollHistory, setPayrollHistory] = useState<PayrollCycle[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [companiesMap, setCompaniesMap] = useState<Record<string, Company>>({});
+  const [servicesMap, setServicesMap] = useState<
+    Record<string, ServiceDepartment>
+  >({});
+  const [tiersMap, setTiersMap] = useState<Record<string, ServiceTier>>({});
+  const [usersMap, setUsersMap] = useState<Record<string, UserResponseDto>>({});
+
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-
-  // Separate editable rate input from debounced API query rate
-  const [etbInput, setEtbInput] = useState<string>("130");
-  const [appliedEtbRate, setAppliedEtbRate] = useState<number>(130);
 
   // Tab: Current Cycle vs Closed Cycles History
   const [activeTab, setActiveTab] = useState<"CURRENT" | "HISTORY">("CURRENT");
@@ -82,24 +106,24 @@ export default function PayrollPage() {
   const [selectedCycle, setSelectedCycle] = useState<PayrollCycle | null>(null);
   const [loadingCycleDetail, setLoadingCycleDetail] = useState(false);
 
-  // Debounce ETB input updates so typing never triggers request storms
-  useEffect(() => {
-    const parsed = parseFloat(etbInput);
-    if (!Number.isFinite(parsed) || parsed <= 0) return;
-
-    const timer = setTimeout(() => {
-      setAppliedEtbRate(parsed);
-    }, 500);
-
-    return () => clearTimeout(timer);
-  }, [etbInput]);
+  // Breakdown group & individual deliverable Details drawers
+  const [selectedStaffGroup, setSelectedStaffGroup] =
+    useState<HydratedPayrollStaffGroup | null>(null);
+  const [selectedClientGroup, setSelectedClientGroup] =
+    useState<HydratedPayrollClientGroup | null>(null);
+  const [detailsContext, setDetailsContext] =
+    useState<DeliverableDetailsContext | null>(null);
 
   const fetchPayrollData = useCallback(
-    async (rate: number, showRefreshToast = false) => {
+    async (showRefreshToast = false) => {
       setLoadError(null);
       const results = await Promise.allSettled([
-        payrollService.getCurrentCycle(rate),
+        payrollService.getCurrentCycle(),
         payrollService.getPayrollHistory(),
+        taskService.getAllTasks(),
+        companyService.getAllCompanies(),
+        serviceDepartmentService.getAllServices(true),
+        userService.getAllUsers(),
       ]);
 
       if (!mountedRef.current) return;
@@ -123,7 +147,48 @@ export default function PayrollPage() {
       }
 
       const historyData = settledValue(results[1], []);
+      const tasksData = settledValue(results[2], []);
+      const companiesData = settledValue(results[3], []);
+      const servicesData = settledValue(results[4], []);
+      const usersData = settledValue(results[5], []);
+
       setPayrollHistory(Array.isArray(historyData) ? historyData : []);
+      setTasks(Array.isArray(tasksData) ? tasksData : []);
+
+      const cMap: Record<string, Company> = {};
+      if (Array.isArray(companiesData)) {
+        companiesData.forEach((c) => {
+          if (c?.id) cMap[c.id] = c;
+        });
+      }
+      setCompaniesMap(cMap);
+
+      const sMap: Record<string, ServiceDepartment> = {};
+      const tMap: Record<string, ServiceTier> = {};
+      if (Array.isArray(servicesData)) {
+        servicesData.forEach((s) => {
+          if (!s?.id) return;
+          sMap[s.id] = s;
+          const tiers = Array.isArray(s.tiers)
+            ? s.tiers
+            : Array.isArray(s.pricingTiers)
+            ? s.pricingTiers
+            : [];
+          tiers.forEach((t) => {
+            if (t?.id) tMap[t.id] = t;
+          });
+        });
+      }
+      setServicesMap(sMap);
+      setTiersMap(tMap);
+
+      const uMap: Record<string, UserResponseDto> = {};
+      if (Array.isArray(usersData)) {
+        usersData.forEach((u) => {
+          if (u?.id) uMap[u.id] = u;
+        });
+      }
+      setUsersMap(uMap);
 
       setLoading(false);
       setIsRefreshing(false);
@@ -135,17 +200,17 @@ export default function PayrollPage() {
     mountedRef.current = true;
     void Promise.resolve().then(() => {
       if (mountedRef.current) {
-        void fetchPayrollData(appliedEtbRate, false);
+        void fetchPayrollData(false);
       }
     });
     return () => {
       mountedRef.current = false;
     };
-  }, [appliedEtbRate, fetchPayrollData]);
+  }, [fetchPayrollData]);
 
   const handleRefresh = () => {
     setIsRefreshing(true);
-    void fetchPayrollData(appliedEtbRate, true);
+    void fetchPayrollData(true);
   };
 
   const handleCloseCycle = async () => {
@@ -153,14 +218,14 @@ export default function PayrollPage() {
     try {
       await payrollService.closeCycle({
         periodLabel: closePeriodLabel || getDefaultPeriodLabel(),
-        etbRate: appliedEtbRate,
+        etbRate: 1,
         paidOn: new Date().toISOString().split("T")[0],
       });
       toast.success(
         `Payroll cycle "${closePeriodLabel}" marked paid and archived`
       );
       setIsCloseModalOpen(false);
-      void fetchPayrollData(appliedEtbRate, false);
+      void fetchPayrollData(false);
     } catch (err: unknown) {
       toast.handleApiError(err);
     } finally {
@@ -185,55 +250,37 @@ export default function PayrollPage() {
     }
   };
 
-  const staffGroups = useMemo(
-    () => (Array.isArray(currentPayroll?.byStaff) ? currentPayroll.byStaff : []),
-    [currentPayroll]
+  const lookups = useMemo(
+    () => ({
+      tasks,
+      companiesMap,
+      servicesMap,
+      tiersMap,
+      usersMap,
+    }),
+    [tasks, companiesMap, servicesMap, tiersMap, usersMap]
   );
 
-  const clientGroups = useMemo(
-    () =>
-      Array.isArray(currentPayroll?.byClient) ? currentPayroll.byClient : [],
-    [currentPayroll]
+  const hydratedPayroll = useMemo(
+    () => hydratePayrollData(currentPayroll, lookups),
+    [currentPayroll, lookups]
   );
 
-  // Build itemized tasks directly from GET /payroll/current payload
-  const itemizedTasks = useMemo<PayrollTaskItem[]>(() => {
-    if (
-      Array.isArray(currentPayroll?.tasks) &&
-      currentPayroll.tasks.length > 0
-    ) {
-      return currentPayroll.tasks;
-    }
-
-    const fromStaff = staffGroups.flatMap((group) =>
-      (Array.isArray(group.tasks) ? group.tasks : []).map((t) => ({
-        ...t,
-        staffName: t.staffName || group.staffName,
-        staffEmail: t.staffEmail || group.staffEmail,
-      }))
-    );
-
-    if (fromStaff.length > 0) return fromStaff;
-
-    return clientGroups.flatMap((group) =>
-      (Array.isArray(group.tasks) ? group.tasks : []).map((t) => ({
-        ...t,
-        companyName: t.companyName || group.companyName,
-      }))
-    );
-  }, [currentPayroll, staffGroups, clientGroups]);
-
-  const totalUsd = safeNumber(currentPayroll?.totalUsd, 0);
-  const totalEtb = safeNumber(
-    currentPayroll?.totalEtb,
-    totalUsd * appliedEtbRate
+  const hydratedHistory = useMemo<HydratedArchivedCycle[]>(
+    () => payrollHistory.map((cycle) => hydrateArchivedCycle(cycle, lookups)),
+    [payrollHistory, lookups]
   );
-  const approvedCount = safeNumber(
-    currentPayroll?.totalApprovedTasks,
-    itemizedTasks.length > 0
-      ? itemizedTasks.length
-      : staffGroups.reduce((sum, g) => sum + safeNumber(g.taskCount, 0), 0)
+
+  const hydratedSelectedCycle = useMemo<HydratedArchivedCycle | null>(
+    () => (selectedCycle ? hydrateArchivedCycle(selectedCycle, lookups) : null),
+    [selectedCycle, lookups]
   );
+
+  const staffGroups = hydratedPayroll.byStaff;
+  const clientGroups = hydratedPayroll.byClient;
+  const itemizedTasks = hydratedPayroll.tasks;
+  const totalEtb = hydratedPayroll.totalEtb;
+  const approvedCount = hydratedPayroll.approvedCount;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -250,35 +297,11 @@ export default function PayrollPage() {
             Payroll Management
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-xl">
-            Live compensation totals derived from approved task submissions and locked tier pricing in the open 10th-of-month billing cycle.
+            Live compensation totals in Ethiopian Birr (ETB) derived directly from approved task submissions and locked tier pricing.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* ETB Rate Control */}
-          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-bg-app border border-border-subtle text-xs min-h-[44px]">
-            <span className="font-bold text-gray-400 uppercase text-[10px]">
-              1 USD =
-            </span>
-            <input
-              type="number"
-              min="1"
-              step="0.01"
-              value={etbInput}
-              onChange={(e) => setEtbInput(e.target.value)}
-              onBlur={() => {
-                const parsed = parseFloat(etbInput);
-                if (!Number.isFinite(parsed) || parsed <= 0) {
-                  setEtbInput("130");
-                  setAppliedEtbRate(130);
-                }
-              }}
-              className="w-16 h-8 px-2 font-mono font-bold text-text-primary rounded-lg bg-bg-surface border border-border-subtle outline-none text-xs text-center"
-              title="Exchange Rate USD to ETB"
-            />
-            <span className="font-bold text-text-primary text-xs">ETB</span>
-          </div>
-
           <button
             type="button"
             onClick={handleRefresh}
@@ -292,7 +315,7 @@ export default function PayrollPage() {
             <span className="hidden sm:inline">Refresh</span>
           </button>
 
-          {totalUsd > 0 && (
+          {totalEtb > 0 && (
             <button
               type="button"
               onClick={() => setIsCloseModalOpen(true)}
@@ -322,7 +345,7 @@ export default function PayrollPage() {
       )}
 
       {/* Live Backend Message Status Banner */}
-      {currentPayroll?.message && (
+      {hydratedPayroll.message && (
         <div className="p-4 rounded-2xl bg-bg-surface border border-border-subtle shadow-sm flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-xl bg-brand-primary/10 text-brand-primary dark:text-brand-accent flex items-center justify-center shrink-0">
             <Wallet className="w-5 h-5 text-brand-accent" />
@@ -332,24 +355,24 @@ export default function PayrollPage() {
               Cycle Status Message
             </span>
             <p className="text-xs sm:text-sm font-semibold text-text-primary leading-relaxed break-words">
-              {currentPayroll.message}
+              {hydratedPayroll.message}
             </p>
           </div>
         </div>
       )}
 
-      {/* Financial Metrics Strip */}
+      {/* Financial Metrics Strip (Pure ETB) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
         <div className="bg-bg-surface rounded-2xl border border-border-subtle p-6 shadow-sm flex items-center justify-between hover:-translate-y-0.5 transition-all">
           <div>
             <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-              Total USD Payout
+              Total ETB Payout
             </span>
-            <div className="text-3xl font-extrabold text-emerald-600 dark:text-emerald-400 tracking-tight mt-1 font-mono">
+            <div className="text-2xl sm:text-3xl font-extrabold text-emerald-600 dark:text-emerald-400 tracking-tight mt-1 font-mono">
               {loading ? (
-                <div className="h-9 w-24 bg-border-subtle animate-pulse rounded" />
+                <div className="h-9 w-32 bg-border-subtle animate-pulse rounded" />
               ) : (
-                `$${totalUsd.toFixed(2)}`
+                formatEtb(totalEtb)
               )}
             </div>
             <p className="text-[11px] text-gray-400 mt-1">
@@ -357,30 +380,7 @@ export default function PayrollPage() {
             </p>
           </div>
           <div className="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-            <DollarSign className="w-6 h-6" />
-          </div>
-        </div>
-
-        <div className="bg-bg-surface rounded-2xl border border-border-subtle p-6 shadow-sm flex items-center justify-between hover:-translate-y-0.5 transition-all">
-          <div>
-            <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-              Equivalent in ETB
-            </span>
-            <div className="text-2xl sm:text-3xl font-extrabold text-text-primary tracking-tight mt-1 font-mono">
-              {loading ? (
-                <div className="h-9 w-32 bg-border-subtle animate-pulse rounded" />
-              ) : (
-                `${totalEtb.toLocaleString(undefined, {
-                  maximumFractionDigits: 2,
-                })} ETB`
-              )}
-            </div>
-            <p className="text-[11px] text-gray-400 mt-1">
-              Applied rate: 1 USD = {appliedEtbRate} ETB
-            </p>
-          </div>
-          <div className="w-12 h-12 rounded-xl bg-brand-primary text-brand-accent flex items-center justify-center shrink-0">
-            <TrendingUp className="w-6 h-6" />
+            <Banknote className="w-6 h-6" />
           </div>
         </div>
 
@@ -400,8 +400,30 @@ export default function PayrollPage() {
               Greenlit for billing
             </p>
           </div>
+          <div className="w-12 h-12 rounded-xl bg-brand-primary text-brand-accent flex items-center justify-center shrink-0">
+            <FileCheck className="w-6 h-6" />
+          </div>
+        </div>
+
+        <div className="bg-bg-surface rounded-2xl border border-border-subtle p-6 shadow-sm flex items-center justify-between hover:-translate-y-0.5 transition-all">
+          <div>
+            <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+              Payable Creators
+            </span>
+            <div className="text-3xl font-extrabold text-text-primary tracking-tight mt-1">
+              {loading ? (
+                <div className="h-9 w-12 bg-border-subtle animate-pulse rounded" />
+              ) : (
+                <AnimatedCounter value={staffGroups.length} />
+              )}
+            </div>
+            <p className="text-[11px] text-gray-400 mt-1">
+              Across {clientGroups.length}{" "}
+              {clientGroups.length === 1 ? "client" : "clients"}
+            </p>
+          </div>
           <div className="w-12 h-12 rounded-xl bg-bg-app border border-border-subtle text-gray-500 flex items-center justify-center shrink-0">
-            <FileCheck className="w-6 h-6 text-brand-accent" />
+            <Users className="w-6 h-6 text-brand-accent" />
           </div>
         </div>
       </div>
@@ -431,7 +453,7 @@ export default function PayrollPage() {
           }`}
         >
           <History className="w-4 h-4" />
-          <span>Archived Payroll Cycles ({payrollHistory.length})</span>
+          <span>Archived Payroll Cycles ({hydratedHistory.length})</span>
         </button>
       </div>
 
@@ -446,7 +468,7 @@ export default function PayrollPage() {
                   Staff Payout Breakdown
                 </h3>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                  Earnings grouped by creator based on approved task rates.
+                  Earnings grouped by creator based on approved task rates in ETB.
                 </p>
               </div>
 
@@ -480,7 +502,7 @@ export default function PayrollPage() {
                   return (
                     <div
                       key={s.staffId || s.staffName}
-                      className="p-4 rounded-xl bg-bg-app border border-border-subtle space-y-3"
+                      className="p-4 rounded-xl bg-bg-app border border-border-subtle space-y-3 hover:border-brand-accent/40 transition-colors"
                     >
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-full bg-brand-primary text-brand-accent font-bold text-xs flex items-center justify-center shrink-0">
@@ -488,15 +510,15 @@ export default function PayrollPage() {
                         </div>
                         <div className="min-w-0 flex-1">
                           <p className="font-bold text-text-primary text-sm truncate">
-                            {safeString(s.staffName, "Assigned Creator")}
+                            {s.staffName}
                           </p>
                           <p className="text-[11px] text-gray-400 truncate font-mono">
-                            {s.staffEmail || "Staff Creator"}
+                            {s.staffEmail || "—"}
                           </p>
                         </div>
                       </div>
 
-                      <div className="pt-2 border-t border-border-subtle/50 flex items-center justify-between">
+                      <div className="pt-2 border-t border-border-subtle/50 flex items-center justify-between gap-2">
                         <div>
                           <span className="text-[10px] text-gray-400 uppercase block">
                             Tasks
@@ -508,14 +530,16 @@ export default function PayrollPage() {
 
                         <div className="text-right">
                           <span className="text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400 block">
-                            ${safeNumber(s.totalUsd).toFixed(2)} USD
+                            {formatEtb(s.totalEtb)}
                           </span>
-                          <span className="text-[10px] text-gray-400 font-mono block">
-                            {safeNumber(s.totalEtb).toLocaleString(undefined, {
-                              maximumFractionDigits: 2,
-                            })}{" "}
-                            ETB
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedStaffGroup(s)}
+                            className="mt-1 inline-flex items-center gap-0.5 text-[11px] font-semibold text-brand-primary dark:text-brand-accent hover:underline cursor-pointer"
+                          >
+                            <span>Details</span>
+                            <ChevronRight className="w-3 h-3" />
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -531,7 +555,7 @@ export default function PayrollPage() {
               <div className="flex items-center justify-between pb-4 border-b border-border-subtle">
                 <div>
                   <h3 className="text-base font-bold text-text-primary tracking-tight">
-                    Client Account Breakdown
+                    Client Company Breakdown
                   </h3>
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                     Approved production spend grouped by registered client company.
@@ -548,7 +572,7 @@ export default function PayrollPage() {
                 {clientGroups.map((c) => (
                   <div
                     key={c.companyId || c.companyName}
-                    className="p-4 rounded-xl bg-bg-app border border-border-subtle space-y-3"
+                    className="p-4 rounded-xl bg-bg-app border border-border-subtle space-y-3 hover:border-brand-accent/40 transition-colors"
                   >
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-xl bg-brand-primary/10 text-brand-accent flex items-center justify-center shrink-0">
@@ -556,7 +580,7 @@ export default function PayrollPage() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="font-bold text-text-primary text-sm truncate">
-                          {safeString(c.companyName, "Client Account")}
+                          {c.companyName}
                         </p>
                         <p className="text-[11px] text-gray-400">
                           {safeNumber(c.taskCount)} Approved Deliverables
@@ -564,20 +588,22 @@ export default function PayrollPage() {
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-border-subtle/50 flex items-center justify-between">
+                    <div className="pt-2 border-t border-border-subtle/50 flex items-center justify-between gap-2">
                       <span className="text-[10px] text-gray-400 uppercase font-bold">
                         Client Total
                       </span>
                       <div className="text-right">
                         <span className="text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400 block">
-                          ${safeNumber(c.totalUsd).toFixed(2)} USD
+                          {formatEtb(c.totalEtb)}
                         </span>
-                        <span className="text-[10px] text-gray-400 font-mono block">
-                          {safeNumber(c.totalEtb).toLocaleString(undefined, {
-                            maximumFractionDigits: 2,
-                          })}{" "}
-                          ETB
-                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedClientGroup(c)}
+                          className="mt-1 inline-flex items-center gap-0.5 text-[11px] font-semibold text-brand-primary dark:text-brand-accent hover:underline cursor-pointer"
+                        >
+                          <span>Details</span>
+                          <ChevronRight className="w-3 h-3" />
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -594,7 +620,7 @@ export default function PayrollPage() {
                   Itemized Task Deliverables
                 </h3>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                  Single source of truth linking every payout back to its approved deliverable.
+                  Single source of truth linking every ETB payout back to its approved deliverable.
                 </p>
               </div>
 
@@ -605,19 +631,17 @@ export default function PayrollPage() {
 
             {/* Desktop Table */}
             <div className="hidden lg:block overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[750px]">
+              <table className="w-full text-left border-collapse min-w-[820px]">
                 <thead className="bg-bg-surface border-b border-border-subtle text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                   <tr>
-                    <th className="py-3.5 px-6">Task Title</th>
+                    <th className="py-3.5 px-6">Task &amp; Service</th>
                     <th className="py-3.5 px-6">Client Company</th>
                     <th className="py-3.5 px-6">Creator</th>
                     <th className="py-3.5 px-6">Approved Date</th>
                     <th className="py-3.5 px-6 text-right">
-                      Locked Rate (USD)
+                      Locked Rate (ETB)
                     </th>
-                    <th className="py-3.5 px-6 text-right">
-                      Equivalent (ETB)
-                    </th>
+                    <th className="py-3.5 px-6 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle text-xs">
@@ -631,42 +655,77 @@ export default function PayrollPage() {
                       </td>
                     </tr>
                   ) : (
-                    itemizedTasks.map((t, index) => {
-                      const rate = safeNumber(t.rateUsd, 0);
-                      const rateEtb = safeNumber(
-                        t.rateEtb,
-                        rate * appliedEtbRate
-                      );
-
-                      return (
-                        <tr
-                          key={t.taskId || `${t.title}-${index}`}
-                          className="hover:bg-border-subtle/30 transition-colors"
+                    itemizedTasks.map((t, index) => (
+                      <tr
+                        key={t.taskId || `${t.title}-${index}`}
+                        onClick={() =>
+                          setDetailsContext({
+                            task: t.parentTask || null,
+                            taskId: t.taskId,
+                            payrollItem: t,
+                            cycleLabel: hydratedPayroll.periodLabel,
+                          })
+                        }
+                        className="hover:bg-border-subtle/30 transition-colors cursor-pointer"
+                      >
+                        <td className="py-3.5 px-6">
+                          <div className="space-y-1 max-w-xs">
+                            <p className="font-bold text-text-primary truncate">
+                              {t.title}
+                            </p>
+                            {t.serviceName !== "—" && (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${t.assetProfile.badgeClass}`}
+                              >
+                                <Layers className="w-2.5 h-2.5" />
+                                <span>{t.serviceName}</span>
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-6 whitespace-nowrap text-gray-600 dark:text-gray-300 font-medium">
+                          {t.companyName}
+                        </td>
+                        <td className="py-3.5 px-6 whitespace-nowrap">
+                          <div className="min-w-0">
+                            <p className="text-text-primary font-semibold">
+                              {t.staffName}
+                            </p>
+                            {t.staffEmail && (
+                              <p className="text-[11px] font-mono text-gray-400">
+                                {t.staffEmail}
+                              </p>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-6 whitespace-nowrap font-mono text-gray-400">
+                          {safeDate(t.approvedAt)}
+                        </td>
+                        <td className="py-3.5 px-6 text-right whitespace-nowrap font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                          {formatEtb(t.rateEtb)}
+                        </td>
+                        <td
+                          className="py-3.5 px-6 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          <td className="py-3.5 px-6 font-bold text-text-primary">
-                            {safeString(t.title, "Approved Deliverable")}
-                          </td>
-                          <td className="py-3.5 px-6 whitespace-nowrap text-gray-500 dark:text-gray-300">
-                            {safeString(t.companyName, "Client Account")}
-                          </td>
-                          <td className="py-3.5 px-6 whitespace-nowrap text-text-primary font-medium">
-                            {safeString(t.staffName, "Assigned Creator")}
-                          </td>
-                          <td className="py-3.5 px-6 whitespace-nowrap font-mono text-gray-400">
-                            {safeDate(t.approvedAt)}
-                          </td>
-                          <td className="py-3.5 px-6 text-right whitespace-nowrap font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                            ${rate.toFixed(2)}
-                          </td>
-                          <td className="py-3.5 px-6 text-right whitespace-nowrap font-mono text-text-primary">
-                            {rateEtb.toLocaleString(undefined, {
-                              maximumFractionDigits: 2,
-                            })}{" "}
-                            ETB
-                          </td>
-                        </tr>
-                      );
-                    })
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDetailsContext({
+                                task: t.parentTask || null,
+                                taskId: t.taskId,
+                                payrollItem: t,
+                                cycleLabel: hydratedPayroll.periodLabel,
+                              })
+                            }
+                            className="min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold text-gray-600 dark:text-gray-300 hover:text-brand-primary dark:hover:text-brand-accent hover:bg-brand-primary/5 dark:hover:bg-brand-accent/10 transition-colors inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <span>Details</span>
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
                   )}
                 </tbody>
               </table>
@@ -679,43 +738,64 @@ export default function PayrollPage() {
                   No unbilled approved tasks in the current billing cycle.
                 </div>
               ) : (
-                itemizedTasks.map((t, index) => {
-                  const rate = safeNumber(t.rateUsd, 0);
-                  const rateEtb = safeNumber(t.rateEtb, rate * appliedEtbRate);
-
-                  return (
-                    <div
-                      key={t.taskId || `${t.title}-${index}`}
-                      className="p-4 space-y-2.5"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="font-bold text-sm text-text-primary truncate">
-                            {safeString(t.title, "Approved Deliverable")}
-                          </p>
-                          <p className="text-xs text-gray-400 truncate mt-0.5">
-                            {safeString(t.companyName, "Client Account")} •{" "}
-                            {safeString(t.staffName, "Assigned Creator")}
-                          </p>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <span className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400 block">
-                            ${rate.toFixed(2)}
+                itemizedTasks.map((t, index) => (
+                  <div
+                    key={t.taskId || `${t.title}-${index}`}
+                    onClick={() =>
+                      setDetailsContext({
+                        task: t.parentTask || null,
+                        taskId: t.taskId,
+                        payrollItem: t,
+                        cycleLabel: hydratedPayroll.periodLabel,
+                      })
+                    }
+                    className="p-4 space-y-2.5 cursor-pointer hover:bg-border-subtle/20"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-bold text-sm text-text-primary truncate">
+                          {t.title}
+                        </p>
+                        <p className="text-xs text-gray-400 truncate mt-0.5">
+                          {t.companyName} • {t.staffName}
+                        </p>
+                        {t.serviceName !== "—" && (
+                          <span
+                            className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${t.assetProfile.badgeClass}`}
+                          >
+                            {t.serviceName}
                           </span>
-                          <span className="font-mono text-[10px] text-gray-400 block">
-                            {rateEtb.toLocaleString(undefined, {
-                              maximumFractionDigits: 2,
-                            })}{" "}
-                            ETB
-                          </span>
-                        </div>
+                        )}
                       </div>
+                      <div className="text-right shrink-0">
+                        <span className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg inline-block">
+                          {formatEtb(t.rateEtb)}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-border-subtle/50">
                       <p className="text-[11px] font-mono text-gray-400">
                         Approved: {safeDate(t.approvedAt)}
                       </p>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDetailsContext({
+                            task: t.parentTask || null,
+                            taskId: t.taskId,
+                            payrollItem: t,
+                            cycleLabel: hydratedPayroll.periodLabel,
+                          });
+                        }}
+                        className="min-h-[44px] px-2.5 text-xs font-semibold text-brand-primary dark:text-brand-accent inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>Details</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                  );
-                })
+                  </div>
+                ))
               )}
             </div>
           </div>
@@ -731,12 +811,12 @@ export default function PayrollPage() {
                 Paid &amp; Archived Payroll Cycles
               </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Permanent records of closed billing periods and disbursement history. Select a cycle to view itemized tasks.
+                Permanent records of closed billing periods and disbursement history in ETB. Select a cycle to inspect itemized deliverables.
               </p>
             </div>
           </div>
 
-          {payrollHistory.length === 0 ? (
+          {hydratedHistory.length === 0 ? (
             <div className="py-12 text-center text-gray-400 space-y-2">
               <History className="w-10 h-10 text-gray-300 dark:text-gray-600 mx-auto" />
               <p className="text-sm font-semibold text-text-primary">
@@ -748,7 +828,7 @@ export default function PayrollPage() {
             </div>
           ) : (
             <div className="divide-y divide-border-subtle">
-              {payrollHistory.map((cycle) => (
+              {hydratedHistory.map((cycle) => (
                 <button
                   type="button"
                   key={cycle.id}
@@ -759,27 +839,15 @@ export default function PayrollPage() {
                     <p className="font-bold text-text-primary text-sm">
                       {safeString(cycle.periodLabel, "Archived Cycle")}
                     </p>
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-gray-400 font-mono">
-                      <span>Paid On: {safeDate(cycle.paidOn)}</span>
-                      <span>•</span>
-                      <span>
-                        Rate: 1 USD = {safeNumber(cycle.etbRate, 130)} ETB
-                      </span>
-                    </div>
+                    <p className="text-xs text-gray-400 font-mono">
+                      Paid On: {safeDate(cycle.paidOn)}
+                    </p>
                   </div>
 
                   <div className="flex items-center justify-between sm:justify-end gap-3">
-                    <div className="text-left sm:text-right">
-                      <span className="font-mono font-bold text-sm text-emerald-600 dark:text-emerald-400 block">
-                        ${safeNumber(cycle.totalUsd).toFixed(2)} USD
-                      </span>
-                      <span className="font-mono text-xs text-gray-400 block">
-                        {safeNumber(cycle.totalEtb).toLocaleString(undefined, {
-                          maximumFractionDigits: 2,
-                        })}{" "}
-                        ETB
-                      </span>
-                    </div>
+                    <span className="font-mono font-bold text-sm text-emerald-600 dark:text-emerald-400">
+                      {formatEtb(cycle.totalEtb)}
+                    </span>
                     <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />
                   </div>
                 </button>
@@ -789,38 +857,183 @@ export default function PayrollPage() {
         </div>
       )}
 
-      {/* Archived Cycle Details Drawer */}
+      {/* Staff Payout Group Breakdown Drawer */}
       <SlidingDrawer
-        isOpen={!!selectedCycle}
-        onClose={() => setSelectedCycle(null)}
-        title={selectedCycle?.periodLabel || "Archived Payroll Cycle"}
-        subtitle={`Paid on ${safeDate(selectedCycle?.paidOn)} • Rate 1 USD = ${safeNumber(
-          selectedCycle?.etbRate,
-          130
-        )} ETB`}
+        isOpen={!!selectedStaffGroup}
+        onClose={() => setSelectedStaffGroup(null)}
+        title={selectedStaffGroup?.staffName || "Creator Payout Breakdown"}
+        subtitle={
+          selectedStaffGroup?.staffEmail ||
+          `${selectedStaffGroup?.taskCount || 0} Approved Deliverables`
+        }
       >
-        {selectedCycle && (
+        {selectedStaffGroup && (
           <div className="space-y-6">
             <div className="grid grid-cols-2 gap-4">
               <div className="p-4 rounded-xl bg-bg-app border border-border-subtle">
                 <span className="text-[10px] font-bold uppercase text-gray-400 block">
-                  Total Paid (USD)
+                  Approved Deliverables
                 </span>
-                <span className="text-xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-1 block">
-                  ${safeNumber(selectedCycle.totalUsd).toFixed(2)}
+                <span className="text-xl font-extrabold text-text-primary mt-1 block">
+                  {selectedStaffGroup.taskCount}
                 </span>
               </div>
               <div className="p-4 rounded-xl bg-bg-app border border-border-subtle">
                 <span className="text-[10px] font-bold uppercase text-gray-400 block">
-                  Total Paid (ETB)
+                  Total Payout (ETB)
                 </span>
-                <span className="text-xl font-extrabold font-mono text-text-primary mt-1 block">
-                  {safeNumber(selectedCycle.totalEtb).toLocaleString(undefined, {
-                    maximumFractionDigits: 2,
-                  })}{" "}
-                  ETB
+                <span className="text-xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-1 block">
+                  {formatEtb(selectedStaffGroup.totalEtb)}
                 </span>
               </div>
+            </div>
+
+            <div className="space-y-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
+                Itemized Deliverables
+              </h4>
+              {selectedStaffGroup.tasks.length === 0 ? (
+                <p className="text-xs text-gray-400 p-4 rounded-xl bg-bg-app border border-border-subtle text-center">
+                  No itemized task records attached to this creator summary.
+                </p>
+              ) : (
+                <div className="divide-y divide-border-subtle rounded-xl border border-border-subtle bg-bg-app overflow-hidden">
+                  {selectedStaffGroup.tasks.map((item, idx) => (
+                    <div
+                      key={item.taskId || `${item.title}-${idx}`}
+                      className="p-3.5 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-text-primary truncate">
+                          {item.title}
+                        </p>
+                        <p className="text-[11px] text-gray-400 truncate">
+                          {item.companyName} • {safeDate(item.approvedAt)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                          {formatEtb(item.rateEtb)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDetailsContext({
+                              task: item.parentTask || null,
+                              taskId: item.taskId,
+                              payrollItem: item,
+                              cycleLabel: hydratedPayroll.periodLabel,
+                            })
+                          }
+                          className="min-h-[36px] px-2.5 rounded-lg text-xs font-semibold text-brand-primary dark:text-brand-accent hover:bg-brand-primary/10 cursor-pointer"
+                        >
+                          Details
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </SlidingDrawer>
+
+      {/* Client Company Group Breakdown Drawer */}
+      <SlidingDrawer
+        isOpen={!!selectedClientGroup}
+        onClose={() => setSelectedClientGroup(null)}
+        title={selectedClientGroup?.companyName || "Client Spend Breakdown"}
+        subtitle={`${selectedClientGroup?.taskCount || 0} Approved Deliverables`}
+      >
+        {selectedClientGroup && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="p-4 rounded-xl bg-bg-app border border-border-subtle">
+                <span className="text-[10px] font-bold uppercase text-gray-400 block">
+                  Approved Deliverables
+                </span>
+                <span className="text-xl font-extrabold text-text-primary mt-1 block">
+                  {selectedClientGroup.taskCount}
+                </span>
+              </div>
+              <div className="p-4 rounded-xl bg-bg-app border border-border-subtle">
+                <span className="text-[10px] font-bold uppercase text-gray-400 block">
+                  Client Total (ETB)
+                </span>
+                <span className="text-xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-1 block">
+                  {formatEtb(selectedClientGroup.totalEtb)}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
+                Itemized Deliverables
+              </h4>
+              {selectedClientGroup.tasks.length === 0 ? (
+                <p className="text-xs text-gray-400 p-4 rounded-xl bg-bg-app border border-border-subtle text-center">
+                  No itemized task records attached to this client summary.
+                </p>
+              ) : (
+                <div className="divide-y divide-border-subtle rounded-xl border border-border-subtle bg-bg-app overflow-hidden">
+                  {selectedClientGroup.tasks.map((item, idx) => (
+                    <div
+                      key={item.taskId || `${item.title}-${idx}`}
+                      className="p-3.5 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-text-primary truncate">
+                          {item.title}
+                        </p>
+                        <p className="text-[11px] text-gray-400 truncate">
+                          {item.staffName} • {safeDate(item.approvedAt)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                          {formatEtb(item.rateEtb)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDetailsContext({
+                              task: item.parentTask || null,
+                              taskId: item.taskId,
+                              payrollItem: item,
+                              cycleLabel: hydratedPayroll.periodLabel,
+                            })
+                          }
+                          className="min-h-[36px] px-2.5 rounded-lg text-xs font-semibold text-brand-primary dark:text-brand-accent hover:bg-brand-primary/10 cursor-pointer"
+                        >
+                          Details
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </SlidingDrawer>
+
+      {/* Archived Cycle Details Drawer */}
+      <SlidingDrawer
+        isOpen={!!hydratedSelectedCycle}
+        onClose={() => setSelectedCycle(null)}
+        title={hydratedSelectedCycle?.periodLabel || "Archived Payroll Cycle"}
+        subtitle={`Paid on ${safeDate(hydratedSelectedCycle?.paidOn)} • Pure ETB`}
+      >
+        {hydratedSelectedCycle && (
+          <div className="space-y-6">
+            <div className="p-4 rounded-xl bg-bg-app border border-border-subtle">
+              <span className="text-[10px] font-bold uppercase text-gray-400 block">
+                Total Paid (ETB)
+              </span>
+              <span className="text-2xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-1 block">
+                {formatEtb(hydratedSelectedCycle.totalEtb)}
+              </span>
             </div>
 
             <div className="space-y-3">
@@ -833,30 +1046,45 @@ export default function PayrollPage() {
                   <Loader2 className="w-4 h-4 animate-spin text-brand-accent" />
                   <span>Loading archived cycle breakdown...</span>
                 </div>
-              ) : !Array.isArray(selectedCycle.tasks) ||
-                selectedCycle.tasks.length === 0 ? (
+              ) : hydratedSelectedCycle.tasks.length === 0 ? (
                 <p className="text-xs text-gray-400 p-4 rounded-xl bg-bg-app border border-border-subtle text-center">
                   No itemized task records attached to this cycle summary.
                 </p>
               ) : (
                 <div className="divide-y divide-border-subtle rounded-xl border border-border-subtle bg-bg-app overflow-hidden">
-                  {selectedCycle.tasks.map((item, idx) => (
+                  {hydratedSelectedCycle.tasks.map((item, idx) => (
                     <div
                       key={item.taskId || `${item.title}-${idx}`}
                       className="p-3.5 flex items-center justify-between gap-3 text-xs"
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <p className="font-bold text-text-primary truncate">
-                          {safeString(item.title, "Deliverable")}
+                          {item.title}
                         </p>
                         <p className="text-[11px] text-gray-400 truncate">
-                          {safeString(item.companyName, "Client")} •{" "}
-                          {safeString(item.staffName, "Creator")}
+                          {item.companyName} • {item.staffName}
                         </p>
                       </div>
-                      <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
-                        ${safeNumber(item.rateUsd).toFixed(2)}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                          {formatEtb(item.rateEtb)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDetailsContext({
+                              task: item.parentTask || null,
+                              taskId: item.taskId,
+                              payrollItem: item,
+                              cycleLabel: hydratedSelectedCycle.periodLabel,
+                              isPaidCycle: true,
+                            })
+                          }
+                          className="min-h-[36px] px-2.5 rounded-lg text-xs font-semibold text-brand-primary dark:text-brand-accent hover:bg-brand-primary/10 cursor-pointer"
+                        >
+                          Details
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -866,13 +1094,26 @@ export default function PayrollPage() {
         )}
       </SlidingDrawer>
 
+      {/* Deliverable Details Drawer */}
+      <DeliverableDetailsDrawer
+        isOpen={!!detailsContext}
+        onClose={() => setDetailsContext(null)}
+        context={detailsContext}
+        companiesMap={companiesMap}
+        servicesMap={servicesMap}
+        tiersMap={tiersMap}
+        usersMap={usersMap}
+      />
+
       {/* Close Cycle Confirmation Modal */}
       <ConfirmationModal
         isOpen={isCloseModalOpen}
         onClose={() => setIsCloseModalOpen(false)}
         onConfirm={handleCloseCycle}
         title="Close & Mark Payroll Cycle Paid"
-        message={`Are you ready to mark cycle "${closePeriodLabel}" paid for $${totalUsd.toFixed(2)} USD (${totalEtb.toLocaleString(undefined, { maximumFractionDigits: 2 })} ETB)? This locks all ${approvedCount} approved deliverables and resets the active payout to $0.`}
+        message={`Are you ready to mark cycle "${closePeriodLabel}" paid for ${formatEtb(
+          totalEtb
+        )}? This locks all ${approvedCount} approved deliverables and resets the active payout to 0 ETB.`}
         warningNote="Closed cycles are permanently archived and cannot be reopened."
         confirmText="Confirm & Archive Cycle"
         confirmVariant="warning"

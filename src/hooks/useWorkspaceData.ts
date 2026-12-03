@@ -20,20 +20,24 @@ import { useToast } from "@/contexts/ToastContext";
 import {
   extractErrorMessage,
   runBatched,
-  safeNumber,
   settledValue,
 } from "@/utils/apiHelpers";
 import {
+  resolveTaskRateEtb,
   sortSubmissionsNewestFirst,
   SubmissionWithTask,
 } from "@/utils/workspaceHelpers";
+import {
+  hydratePayrollData,
+  HydratedPayrollSummary,
+} from "@/utils/payrollHydration";
 
 export interface WorkspaceMetrics {
   assignedCount: number;
   awaitingReviewCount: number;
   revisionNeededCount: number;
   approvedCount: number;
-  approvedLockedUsd: number;
+  approvedLockedEtb: number;
 }
 
 export function useWorkspaceData() {
@@ -74,7 +78,7 @@ export function useWorkspaceData() {
         taskService.getAllTasks(),
         companyService.getAllCompanies(),
         serviceDepartmentService.getAllServices(true),
-        payrollService.getCurrentCycle(130),
+        payrollService.getCurrentCycle(),
       ]);
 
       if (!mountedRef.current) return;
@@ -100,7 +104,8 @@ export function useWorkspaceData() {
         (task) => {
           if (!task) return false;
           if (!userId) return true;
-          const assigneeId = task.assignedToId || task.assignedTo?.id;
+          const assigneeId =
+            task.assignedToId || task.userId || task.assignedTo?.id;
           return assigneeId ? assigneeId === userId : true;
         }
       );
@@ -238,6 +243,18 @@ export function useWorkspaceData() {
     [fetchWorkspaceData]
   );
 
+  const hydratedPayroll = useMemo<HydratedPayrollSummary>(
+    () =>
+      hydratePayrollData(currentPayroll, {
+        tasks,
+        companiesMap,
+        servicesMap,
+        tiersMap,
+        currentUser: user,
+      }),
+    [currentPayroll, tasks, companiesMap, servicesMap, tiersMap, user]
+  );
+
   const metrics = useMemo<WorkspaceMetrics>(() => {
     const assignedCount = tasks.length;
     const awaitingReviewCount = tasks.filter(
@@ -249,29 +266,27 @@ export function useWorkspaceData() {
     const approvedTasks = tasks.filter((t) => t?.status === "APPROVED");
     const approvedCount = approvedTasks.length;
 
-    const approvedTaskSum = approvedTasks.reduce((sum, task) => {
-      const tier =
-        task.tier || (task.tierId ? tiersMap[task.tierId] : undefined);
-      const rate = safeNumber(
-        task.rateLockedUsd ?? task.defaultRateUsd ?? tier?.defaultRateUsd,
-        0
-      );
-      return sum + rate;
-    }, 0);
+    const approvedTaskSum = approvedTasks.reduce(
+      (sum, task) => sum + resolveTaskRateEtb(task, tiersMap),
+      0
+    );
 
-    const payrollSum =
-      currentPayroll && safeNumber(currentPayroll.totalUsd, 0) > 0
-        ? safeNumber(currentPayroll.totalUsd, 0)
-        : approvedTaskSum;
+    const payrollSum = currentPayroll
+      ? hydratedPayroll.totalEtb > 0
+        ? hydratedPayroll.totalEtb
+        : currentPayroll.totalApprovedTasks === 0
+        ? 0
+        : approvedTaskSum
+      : approvedTaskSum;
 
     return {
       assignedCount,
       awaitingReviewCount,
       revisionNeededCount,
       approvedCount,
-      approvedLockedUsd: payrollSum,
+      approvedLockedEtb: payrollSum,
     };
-  }, [tasks, tiersMap, currentPayroll]);
+  }, [tasks, tiersMap, currentPayroll, hydratedPayroll]);
 
   return {
     tasks,
@@ -281,6 +296,7 @@ export function useWorkspaceData() {
     servicesMap,
     tiersMap,
     currentPayroll,
+    hydratedPayroll,
     metrics,
     loading,
     isRefreshing,

@@ -5,7 +5,11 @@ import {
   TaskStatus,
   UpdateTaskDto,
 } from "@/types/api.types";
-import { safeNumber, unwrapItem, unwrapList } from "@/utils/apiHelpers";
+import {
+  pickMonetaryAmount,
+  unwrapItem,
+  unwrapList,
+} from "@/utils/apiHelpers";
 
 export interface TaskQueryParams {
   companyId?: string;
@@ -15,20 +19,43 @@ export interface TaskQueryParams {
 }
 
 function normalizeTask(task: Task): Task {
+  const tierRate = task.tier
+    ? pickMonetaryAmount(
+        task.tier.defaultRateEtb,
+        task.tier.rateEtb,
+        task.tier.defaultRate,
+        task.tier.rate,
+        task.tier.price,
+        task.tier.amount,
+        task.tier.defaultRateUsd
+      )
+    : undefined;
+
+  const taskRate = pickMonetaryAmount(
+    task.rateLockedEtb,
+    task.rateEtb,
+    task.rateLocked,
+    task.rateLockedUsd,
+    task.price,
+    task.amount,
+    task.rate,
+    task.defaultRateUsd,
+    tierRate
+  );
+
   return {
     ...task,
-    rateLockedUsd:
-      task.rateLockedUsd !== undefined && task.rateLockedUsd !== null
-        ? safeNumber(task.rateLockedUsd)
-        : undefined,
+    rateLockedUsd: taskRate > 0 ? taskRate : task.rateLockedUsd,
+    rateLockedEtb: taskRate > 0 ? taskRate : task.rateLockedEtb,
     defaultRateUsd:
       task.defaultRateUsd !== undefined && task.defaultRateUsd !== null
-        ? safeNumber(task.defaultRateUsd)
+        ? pickMonetaryAmount(task.defaultRateUsd)
         : undefined,
     tier: task.tier
       ? {
           ...task.tier,
-          defaultRateUsd: safeNumber(task.tier.defaultRateUsd),
+          defaultRateUsd: tierRate ?? 0,
+          defaultRateEtb: tierRate ?? 0,
         }
       : undefined,
   };

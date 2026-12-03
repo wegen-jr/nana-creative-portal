@@ -23,9 +23,10 @@ import TierDrawer from "@/components/tiers/TierDrawer";
 import ConfirmationModal from "@/components/common/ConfirmationModal";
 import {
   extractErrorMessage,
-  safeNumber,
+  formatEtb,
   safeString,
 } from "@/utils/apiHelpers";
+import { resolveTierRateEtb } from "@/utils/workspaceHelpers";
 
 export default function ServicesManagementPage() {
   const toast = useToast();
@@ -458,9 +459,9 @@ export default function ServicesManagementPage() {
                               <span
                                 key={t.id}
                                 className="px-2 py-0.5 rounded text-[10px] font-semibold bg-brand-primary/10 text-brand-primary dark:text-brand-accent truncate max-w-[120px]"
-                                title={`${safeString(t.name)} ($${safeNumber(
-                                  t.defaultRateUsd
-                                ).toFixed(2)})`}
+                                title={`${safeString(t.name)} (${formatEtb(
+                                  resolveTierRateEtb(t)
+                                )})`}
                               >
                                 {safeString(t.name, "Tier")}
                               </span>

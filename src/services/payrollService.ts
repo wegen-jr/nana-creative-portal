@@ -7,10 +7,24 @@ import {
   PayrollStaffGroup,
   PayrollTaskItem,
 } from "@/types/api.types";
-import { safeNumber, unwrapItem, unwrapList } from "@/utils/apiHelpers";
+import {
+  pickMonetaryAmount,
+  safeNumber,
+  unwrapItem,
+  unwrapList,
+} from "@/utils/apiHelpers";
+import { pickDirectEtbFromRecord } from "@/utils/payrollHydration";
 
-function normalizeTaskItem(item: Partial<PayrollTaskItem>): PayrollTaskItem {
+function normalizeTaskItem(
+  item: Partial<PayrollTaskItem>,
+  cycleEtbRateHint = 1
+): PayrollTaskItem {
+  const directEtb = pickDirectEtbFromRecord(
+    item as Record<string, unknown>,
+    cycleEtbRateHint
+  );
   return {
+    ...item,
     taskId: item.taskId || "",
     title: item.title || "Approved Deliverable",
     companyId: item.companyId,
@@ -18,75 +32,108 @@ function normalizeTaskItem(item: Partial<PayrollTaskItem>): PayrollTaskItem {
     staffId: item.staffId,
     staffName: item.staffName,
     staffEmail: item.staffEmail,
-    rateUsd: safeNumber(item.rateUsd),
-    rateEtb:
-      item.rateEtb !== undefined && item.rateEtb !== null
-        ? safeNumber(item.rateEtb)
-        : undefined,
+    serviceId: item.serviceId,
+    serviceName: item.serviceName,
+    serviceCode: item.serviceCode,
+    tierId: item.tierId,
+    tierName: item.tierName,
+    rateUsd: directEtb,
+    rateEtb: directEtb,
     approvedAt: item.approvedAt,
     status: item.status,
   };
 }
 
 function normalizePayrollCycle(raw: Partial<PayrollCycle>): PayrollCycle {
+  const etbRateHint = safeNumber(raw.etbRate, 1);
+  const directTotal = pickDirectEtbFromRecord(
+    raw as Record<string, unknown>,
+    etbRateHint
+  );
   return {
     id: raw.id || "",
     periodLabel: raw.periodLabel || "Payroll Cycle",
-    etbRate: safeNumber(raw.etbRate, 130),
-    totalUsd: safeNumber(raw.totalUsd),
-    totalEtb: safeNumber(raw.totalEtb),
+    etbRate: 1,
+    totalUsd: directTotal,
+    totalEtb: directTotal,
     paidOn: raw.paidOn || raw.closedAt || raw.createdAt || "",
     closedAt: raw.closedAt,
     createdAt: raw.createdAt,
-    tasks: Array.isArray(raw.tasks) ? raw.tasks.map(normalizeTaskItem) : [],
+    tasks: Array.isArray(raw.tasks)
+      ? raw.tasks.map((t) => normalizeTaskItem(t, etbRateHint))
+      : [],
   };
 }
 
 function normalizeCurrentPayroll(
-  raw: Record<string, unknown>,
-  fallbackEtbRate = 130
+  raw: Record<string, unknown>
 ): CurrentPayrollCycleResponse {
-  const etbRate = safeNumber(raw.etbRate, fallbackEtbRate);
-  const totalUsd = safeNumber(raw.totalUsd);
-  const totalEtb = safeNumber(raw.totalEtb, totalUsd * etbRate);
+  const etbRateHint = safeNumber(raw.etbRate, 1);
+  const directTotalEtb = pickDirectEtbFromRecord(raw, etbRateHint);
 
   const rawByStaff = Array.isArray(raw.byStaff)
     ? (raw.byStaff as Partial<PayrollStaffGroup>[])
     : [];
-  const byStaff: PayrollStaffGroup[] = rawByStaff.map((s) => ({
-    staffId: s.staffId || "unassigned",
-    staffName: s.staffName || "Assigned Creator",
-    staffEmail: s.staffEmail,
-    role: s.role,
-    taskCount: safeNumber(s.taskCount, Array.isArray(s.tasks) ? s.tasks.length : 0),
-    totalUsd: safeNumber(s.totalUsd),
-    totalEtb: safeNumber(s.totalEtb, safeNumber(s.totalUsd) * etbRate),
-    tasks: Array.isArray(s.tasks) ? s.tasks.map(normalizeTaskItem) : [],
-  }));
+  const byStaff: PayrollStaffGroup[] = rawByStaff.map((s) => {
+    const groupEtb = pickDirectEtbFromRecord(
+      s as Record<string, unknown>,
+      etbRateHint
+    );
+    return {
+      ...s,
+      staffId: s.staffId || "",
+      staffName: s.staffName || "",
+      staffEmail: s.staffEmail,
+      role: s.role,
+      taskCount: safeNumber(
+        s.taskCount,
+        Array.isArray(s.tasks) ? s.tasks.length : 0
+      ),
+      totalUsd: groupEtb,
+      totalEtb: groupEtb,
+      tasks: Array.isArray(s.tasks)
+        ? s.tasks.map((t) => normalizeTaskItem(t, etbRateHint))
+        : [],
+    };
+  });
 
   const rawByClient = Array.isArray(raw.byClient)
     ? (raw.byClient as Partial<PayrollClientGroup>[])
     : [];
-  const byClient: PayrollClientGroup[] = rawByClient.map((c) => ({
-    companyId: c.companyId || "unassigned",
-    companyName: c.companyName || "Client Account",
-    taskCount: safeNumber(c.taskCount, Array.isArray(c.tasks) ? c.tasks.length : 0),
-    totalUsd: safeNumber(c.totalUsd),
-    totalEtb: safeNumber(c.totalEtb, safeNumber(c.totalUsd) * etbRate),
-    tasks: Array.isArray(c.tasks) ? c.tasks.map(normalizeTaskItem) : [],
-  }));
+  const byClient: PayrollClientGroup[] = rawByClient.map((c) => {
+    const groupEtb = pickDirectEtbFromRecord(
+      c as Record<string, unknown>,
+      etbRateHint
+    );
+    return {
+      ...c,
+      companyId: c.companyId || "",
+      companyName: c.companyName || "",
+      taskCount: safeNumber(
+        c.taskCount,
+        Array.isArray(c.tasks) ? c.tasks.length : 0
+      ),
+      totalUsd: groupEtb,
+      totalEtb: groupEtb,
+      tasks: Array.isArray(c.tasks)
+        ? c.tasks.map((t) => normalizeTaskItem(t, etbRateHint))
+        : [],
+    };
+  });
 
   const tasks = Array.isArray(raw.tasks)
-    ? (raw.tasks as Partial<PayrollTaskItem>[]).map(normalizeTaskItem)
+    ? (raw.tasks as Partial<PayrollTaskItem>[]).map((t) =>
+        normalizeTaskItem(t, etbRateHint)
+      )
     : [];
 
   return {
     ...raw,
     message: typeof raw.message === "string" ? raw.message : undefined,
     periodLabel: typeof raw.periodLabel === "string" ? raw.periodLabel : undefined,
-    etbRate,
-    totalUsd,
-    totalEtb,
+    etbRate: 1,
+    totalUsd: directTotalEtb,
+    totalEtb: directTotalEtb,
     totalApprovedTasks:
       raw.totalApprovedTasks !== undefined
         ? safeNumber(raw.totalApprovedTasks)
@@ -98,34 +145,41 @@ function normalizeCurrentPayroll(
 }
 
 /**
- * Payroll Service consuming /payroll endpoints.
+ * Payroll Service consuming /payroll endpoints directly in ETB (zero USD conversion).
  */
 export const payrollService = {
-  async getCurrentCycle(etbRate = 130): Promise<CurrentPayrollCycleResponse> {
+  async getCurrentCycle(): Promise<CurrentPayrollCycleResponse> {
+    // Pass etbRate=1 so backend keeps all ETB totals 1:1 without multiplying by 130
     const response = await apiClient.get<unknown>("/payroll/current", {
-      params: etbRate ? { etbRate } : undefined,
+      params: { etbRate: 1 },
     });
     const unwrapped = unwrapItem<Record<string, unknown>>(response.data) || {};
-    return normalizeCurrentPayroll(unwrapped, etbRate);
+    return normalizeCurrentPayroll(unwrapped);
   },
 
   async closeCycle(dto: ClosePayrollCycleDto): Promise<PayrollCycle> {
     const response = await apiClient.post<unknown>("/payroll/close", {
       periodLabel: dto.periodLabel.trim(),
-      etbRate: safeNumber(dto.etbRate, 130),
+      etbRate: pickMonetaryAmount(dto.etbRate) || 1,
       paidOn: dto.paidOn,
     });
-    return normalizePayrollCycle(unwrapItem<Partial<PayrollCycle>>(response.data) || {});
+    return normalizePayrollCycle(
+      unwrapItem<Partial<PayrollCycle>>(response.data) || {}
+    );
   },
 
   async getPayrollHistory(): Promise<PayrollCycle[]> {
     const response = await apiClient.get<unknown>("/payroll/history");
-    return unwrapList<Partial<PayrollCycle>>(response.data).map(normalizePayrollCycle);
+    return unwrapList<Partial<PayrollCycle>>(response.data).map(
+      normalizePayrollCycle
+    );
   },
 
   async getCycleById(id: string): Promise<PayrollCycle> {
     const response = await apiClient.get<unknown>(`/payroll/${id}`);
-    return normalizePayrollCycle(unwrapItem<Partial<PayrollCycle>>(response.data) || {});
+    return normalizePayrollCycle(
+      unwrapItem<Partial<PayrollCycle>>(response.data) || {}
+    );
   },
 };
 

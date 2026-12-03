@@ -278,6 +278,13 @@ export interface ServiceTier {
   id: string;
   name: string;
   defaultRateUsd: number;
+  rateUsd?: number;
+  defaultRateEtb?: number;
+  rateEtb?: number;
+  defaultRate?: number;
+  rate?: number;
+  price?: number;
+  amount?: number;
   isActive: boolean;
   serviceId?: string;
   serviceCode?: string;
@@ -331,6 +338,8 @@ export interface Task {
   serviceId: string;
   tierId: string;
   assignedToId: string;
+  createdById?: string;
+  userId?: string;
   title: string;
   postingDate: string;
   postingTime: string;
@@ -342,7 +351,13 @@ export interface Task {
   deadline?: string;
   approvedAt?: string | null;
   rateLockedUsd?: number;
+  rateLockedEtb?: number;
+  rateLocked?: number;
   defaultRateUsd?: number;
+  rateEtb?: number;
+  rate?: number;
+  price?: number;
+  amount?: number;
   createdAt: string;
   updatedAt: string;
   // Populated or resolved relation bindings
@@ -350,6 +365,8 @@ export interface Task {
   service?: ServiceDepartment;
   tier?: ServiceTier;
   assignedTo?: UserResponseDto;
+  createdBy?: UserResponseDto;
+  user?: UserResponseDto;
   submissions?: TaskSubmission[];
 }
 
@@ -358,6 +375,7 @@ export interface CreateTaskDto {
   serviceId: string;
   tierId: string;
   assignedToId: string;
+  createdById: string;
   title: string;
   postingDate: string;
   postingTime: string;
@@ -438,10 +456,24 @@ export interface PayrollTaskItem {
   staffId?: string;
   staffName?: string;
   staffEmail?: string;
+  serviceId?: string;
+  serviceName?: string;
+  serviceCode?: string;
+  tierId?: string;
+  tierName?: string;
   rateUsd: number;
   rateEtb?: number;
+  rate?: number;
+  amount?: number;
+  price?: number;
+  rateLockedUsd?: number;
   approvedAt?: string;
   status?: string;
+  brief?: string;
+  postingDate?: string;
+  postingTime?: string;
+  rawAssetsUrl?: string;
+  isUrgent?: boolean;
 }
 
 export interface PayrollStaffGroup {
@@ -452,6 +484,8 @@ export interface PayrollStaffGroup {
   taskCount: number;
   totalUsd: number;
   totalEtb: number;
+  totalAmount?: number;
+  amount?: number;
   tasks?: PayrollTaskItem[];
 }
 
@@ -461,6 +495,8 @@ export interface PayrollClientGroup {
   taskCount: number;
   totalUsd: number;
   totalEtb: number;
+  totalAmount?: number;
+  amount?: number;
   tasks?: PayrollTaskItem[];
 }
 
@@ -470,6 +506,8 @@ export interface CurrentPayrollCycleResponse {
   etbRate: number;
   totalUsd: number;
   totalEtb: number;
+  totalAmount?: number;
+  amount?: number;
   totalApprovedTasks?: number;
   byStaff?: PayrollStaffGroup[];
   byClient?: PayrollClientGroup[];
@@ -479,7 +517,7 @@ export interface CurrentPayrollCycleResponse {
 
 export interface ClosePayrollCycleDto {
   periodLabel: string;
-  etbRate: number;
+  etbRate?: number;
   paidOn?: string;
 }
 
@@ -489,6 +527,8 @@ export interface PayrollCycle {
   etbRate: number;
   totalUsd: number;
   totalEtb: number;
+  totalAmount?: number;
+  amount?: number;
   paidOn: string;
   closedAt?: string;
   tasks?: PayrollTaskItem[];

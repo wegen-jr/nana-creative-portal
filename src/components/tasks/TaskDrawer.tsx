@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   Loader2,
   Calendar,
@@ -28,8 +28,16 @@ import companyService from "@/services/companyService";
 import serviceDepartmentService from "@/services/serviceDepartmentService";
 import userService from "@/services/userService";
 import taskService from "@/services/taskService";
+import { authService } from "@/services/authService";
+import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
-import { safeNumber, settledValue } from "@/utils/apiHelpers";
+import {
+  formatEtb,
+  isValidUuid,
+  settledValue,
+} from "@/utils/apiHelpers";
+import { getServiceAssetProfile } from "@/utils/serviceAssetHelpers";
+import { resolveTierRateEtb } from "@/utils/workspaceHelpers";
 
 interface TaskDrawerProps {
   isOpen: boolean;
@@ -55,6 +63,7 @@ export default function TaskDrawer({
   onRequestCreateService,
 }: TaskDrawerProps) {
   const toast = useToast();
+  const { user } = useAuth();
 
   // Relational options loaded dynamically from live API
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -161,15 +170,23 @@ export default function TaskDrawer({
     };
   }, [isOpen, taskToEdit, toast]);
 
+  const selectedService = useMemo(
+    () => services.find((s) => s.id === serviceId) || null,
+    [services, serviceId]
+  );
+
+  const assetProfile = useMemo(
+    () => getServiceAssetProfile(selectedService),
+    [selectedService]
+  );
+
   // Derived tiers list based on selected service
   const availableTiers: ServiceTier[] = (() => {
-    if (!serviceId) return [];
-    const found = services.find((s) => s.id === serviceId);
-    if (!found) return [];
-    return Array.isArray(found.tiers)
-      ? found.tiers
-      : Array.isArray(found.pricingTiers)
-      ? found.pricingTiers
+    if (!selectedService) return [];
+    return Array.isArray(selectedService.tiers)
+      ? selectedService.tiers
+      : Array.isArray(selectedService.pricingTiers)
+      ? selectedService.pricingTiers
       : [];
   })();
 
@@ -193,10 +210,18 @@ export default function TaskDrawer({
   const validate = () => {
     const errors: Record<string, string> = {};
     if (!title.trim()) errors.title = "Task title is required.";
-    if (!companyId) errors.companyId = "Please select a client company.";
-    if (!serviceId) errors.serviceId = "Please select a service department.";
-    if (!tierId) errors.tierId = "Please select a deliverable pricing tier.";
-    if (!assignedToId) errors.assignedToId = "Please assign a staff member.";
+    if (!isValidUuid(companyId)) {
+      errors.companyId = "Please select a valid client company.";
+    }
+    if (!isValidUuid(serviceId)) {
+      errors.serviceId = "Please select a valid service department.";
+    }
+    if (!isValidUuid(tierId)) {
+      errors.tierId = "Please select a valid deliverable pricing tier.";
+    }
+    if (!isValidUuid(assignedToId)) {
+      errors.assignedToId = "Please assign a valid staff member.";
+    }
     if (!postingDate) errors.postingDate = "Posting date is required.";
     if (!postingTime) errors.postingTime = "Posting time is required.";
 
@@ -222,10 +247,10 @@ export default function TaskDrawer({
       if (taskToEdit) {
         const updatePayload: UpdateTaskDto = {
           title: title.trim(),
-          companyId,
-          serviceId,
-          tierId,
-          assignedToId,
+          companyId: companyId.trim(),
+          serviceId: serviceId.trim(),
+          tierId: tierId.trim(),
+          assignedToId: assignedToId.trim(),
           postingDate,
           postingTime,
           rawAssetsUrl: rawAssetsUrl.trim() || undefined,
@@ -235,12 +260,30 @@ export default function TaskDrawer({
         await taskService.updateTask(taskToEdit.id, updatePayload);
         toast.success(`Task "${title.trim()}" updated successfully`);
       } else {
+        // Resolve valid UUID for createdById from JWT claims, user profile, or GET /user email lookup
+        let createdByUuid = authService.getValidUserUuidFromSession(
+          user,
+          users
+        );
+        if (!createdByUuid) {
+          createdByUuid = await authService.resolveCurrentUserUuid(users);
+        }
+
+        if (!isValidUuid(createdByUuid)) {
+          toast.error(
+            "Unable to verify your user UUID from session. Please sign out and sign in again."
+          );
+          setIsSubmitting(false);
+          return;
+        }
+
         const payload: CreateTaskDto = {
           title: title.trim(),
-          companyId,
-          serviceId,
-          tierId,
-          assignedToId,
+          companyId: companyId.trim(),
+          serviceId: serviceId.trim(),
+          tierId: tierId.trim(),
+          assignedToId: assignedToId.trim(),
+          createdById: createdByUuid.trim(),
           postingDate,
           postingTime,
           rawAssetsUrl: rawAssetsUrl.trim() || undefined,
@@ -498,7 +541,7 @@ export default function TaskDrawer({
                       value={t.id}
                       className="bg-bg-surface text-text-primary"
                     >
-                      {t.name} — ${safeNumber(t.defaultRateUsd).toFixed(2)} USD
+                      {t.name} — {formatEtb(resolveTierRateEtb(t))}
                     </option>
                   ))
                 )}
@@ -552,11 +595,20 @@ export default function TaskDrawer({
           </div>
         </div>
 
-        {/* Raw Assets URL */}
+        {/* Service-Department Adapted Source Assets URL */}
         <div>
-          <label className="block text-xs font-bold text-text-primary uppercase tracking-wider mb-2">
-            Raw Assets / Footage Cloud URL
-          </label>
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <label className="block text-xs font-bold text-text-primary uppercase tracking-wider">
+              {assetProfile.sourceAssetLabel}
+            </label>
+            {selectedService && (
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${assetProfile.badgeClass}`}
+              >
+                {assetProfile.departmentName}
+              </span>
+            )}
+          </div>
           <div className="relative">
             <LinkIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <input
@@ -567,7 +619,7 @@ export default function TaskDrawer({
                 if (fieldErrors.rawAssetsUrl)
                   setFieldErrors((p) => ({ ...p, rawAssetsUrl: "" }));
               }}
-              placeholder="https://drive.google.com/drive/folders/raw-footage"
+              placeholder={assetProfile.sourceAssetPlaceholder}
               className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-mono font-medium text-text-primary outline-none bg-bg-app transition-all placeholder:font-sans placeholder:text-gray-400 ${
                 fieldErrors.rawAssetsUrl
                   ? "border-red-500 focus:ring-1 focus:ring-red-500"
@@ -581,7 +633,7 @@ export default function TaskDrawer({
             </p>
           ) : (
             <p className="text-[11px] text-gray-400 mt-1">
-              Google Drive, Dropbox, or Frame.io asset folder for the creator.
+              {assetProfile.sourceAssetHelper}
             </p>
           )}
         </div>
@@ -595,7 +647,7 @@ export default function TaskDrawer({
             rows={3}
             value={brief}
             onChange={(e) => setBrief(e.target.value)}
-            placeholder="e.g. Strong 3-second hook with Amharic captions and color grade matched to Brand Guidelines."
+            placeholder={assetProfile.briefPlaceholder}
             className="w-full p-3.5 rounded-xl border border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent text-xs text-text-primary outline-none bg-bg-app transition-all placeholder:text-gray-400 resize-none"
           />
         </div>

@@ -11,14 +11,14 @@ import {
   AlertTriangle,
   Building2,
   Calendar,
-  DollarSign,
+  Banknote,
   Layers,
   Send,
   ChevronRight,
   AlertCircle,
 } from "lucide-react";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
-import { safeString } from "@/utils/apiHelpers";
+import { formatEtb, safeString } from "@/utils/apiHelpers";
 import {
   getLatestRevisionFeedback,
   getTaskStatusMeta,
@@ -39,6 +39,7 @@ export default function MyAssignedTasksPage() {
     loadError,
     refreshWorkspace,
     openSubmitDrawer,
+    openDetailsDrawer,
   } = useWorkspace();
 
   const [searchTerm, setSearchTerm] = useState("");
@@ -291,12 +292,7 @@ export default function MyAssignedTasksPage() {
                   return (
                     <tr
                       key={task.id}
-                      onClick={() =>
-                        openSubmitDrawer({
-                          task,
-                          focusForm: task.status !== "APPROVED",
-                        })
-                      }
+                      onClick={() => openDetailsDrawer({ task })}
                       className="hover:bg-border-subtle/25 transition-colors group cursor-pointer"
                     >
                       <td className="py-4 px-6">
@@ -311,12 +307,19 @@ export default function MyAssignedTasksPage() {
                               {safeString(task.title, "Assigned Task")}
                             </p>
                           </div>
-                          <p className="text-[11px] text-gray-400 truncate flex items-center gap-1">
-                            <Layers className="w-3 h-3 shrink-0" />
-                            <span className="truncate">
-                              {info.serviceName} • {info.tierName}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${info.assetProfile.badgeClass}`}
+                            >
+                              <Layers className="w-2.5 h-2.5 shrink-0" />
+                              <span>{info.assetProfile.departmentName}</span>
                             </span>
-                          </p>
+                            {info.tierName !== "—" && (
+                              <span className="text-[11px] text-gray-400 truncate">
+                                • {info.tierName}
+                              </span>
+                            )}
+                          </div>
                           {revisionNote && (
                             <p className="text-[11px] text-amber-600 dark:text-amber-300 truncate">
                               Note: {revisionNote.feedback}
@@ -351,9 +354,9 @@ export default function MyAssignedTasksPage() {
                       </td>
 
                       <td className="py-4 px-6 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono font-bold text-xs">
-                          <DollarSign className="w-3.5 h-3.5" />
-                          <span>{info.rateUsd.toFixed(2)}</span>
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono font-bold text-xs">
+                          <Banknote className="w-3.5 h-3.5" />
+                          <span>{formatEtb(info.rateEtb)}</span>
                         </span>
                       </td>
 
@@ -378,31 +381,43 @@ export default function MyAssignedTasksPage() {
                         className="py-4 px-6 text-right whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openSubmitDrawer({
-                              task,
-                              focusForm: task.status !== "APPROVED",
-                            })
-                          }
-                          className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
-                            task.status === "REVISION"
-                              ? "bg-amber-600 hover:bg-amber-700 text-white"
-                              : task.status === "PENDING"
-                              ? "bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary"
-                              : "bg-bg-app border border-border-subtle hover:border-brand-accent/50 text-text-primary"
-                          }`}
-                        >
-                          <span>
-                            {task.status === "REVISION"
-                              ? "Submit Revision"
-                              : task.status === "PENDING"
-                              ? "Submit Work"
-                              : "View Brief"}
-                          </span>
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openDetailsDrawer({ task })}
+                            className="min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-gray-600 dark:text-gray-300 hover:text-brand-primary dark:hover:text-brand-accent hover:bg-brand-primary/5 dark:hover:bg-brand-accent/10 transition-colors inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <span>Details</span>
+                          </button>
+
+                          {task.status !== "APPROVED" && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openSubmitDrawer({
+                                  task,
+                                  focusForm: true,
+                                })
+                              }
+                              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                                task.status === "REVISION"
+                                  ? "bg-amber-600 hover:bg-amber-700 text-white"
+                                  : task.status === "PENDING"
+                                  ? "bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary"
+                                  : "bg-bg-app border border-border-subtle hover:border-brand-accent/50 text-text-primary"
+                              }`}
+                            >
+                              <span>
+                                {task.status === "REVISION"
+                                  ? "Submit Revision"
+                                  : task.status === "PENDING"
+                                  ? "Submit Work"
+                                  : "Resubmit"}
+                              </span>
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -444,12 +459,7 @@ export default function MyAssignedTasksPage() {
               return (
                 <div
                   key={task.id}
-                  onClick={() =>
-                    openSubmitDrawer({
-                      task,
-                      focusForm: task.status !== "APPROVED",
-                    })
-                  }
+                  onClick={() => openDetailsDrawer({ task })}
                   className="p-4 sm:p-5 space-y-3 cursor-pointer hover:bg-border-subtle/20 transition-colors"
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -463,18 +473,25 @@ export default function MyAssignedTasksPage() {
                         <span className="text-[11px] font-bold text-brand-primary dark:text-brand-accent truncate">
                           {info.companyName}
                         </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${info.assetProfile.badgeClass}`}
+                        >
+                          {info.assetProfile.departmentName}
+                        </span>
                       </div>
                       <h3 className="font-bold text-text-primary text-base truncate">
                         {safeString(task.title, "Assigned Task")}
                       </h3>
-                      <p className="text-xs text-gray-400 truncate mt-0.5">
-                        {info.serviceName} • {info.tierName}
-                      </p>
+                      {info.tierName !== "—" && (
+                        <p className="text-xs text-gray-400 truncate mt-0.5">
+                          Tier: {info.tierName}
+                        </p>
+                      )}
                     </div>
 
                     <div className="text-right shrink-0">
                       <div className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg inline-block">
-                        ${info.rateUsd.toFixed(2)}
+                        {formatEtb(info.rateEtb)}
                       </div>
                       <p
                         className={`text-[10px] font-mono mt-1 ${
@@ -502,26 +519,38 @@ export default function MyAssignedTasksPage() {
                       {statusMeta.label}
                     </span>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openSubmitDrawer({
-                          task,
-                          focusForm: task.status !== "APPROVED",
-                        });
-                      }}
-                      className="min-h-[44px] px-3.5 rounded-xl bg-brand-primary/10 dark:bg-brand-primary text-brand-primary dark:text-brand-accent text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    <div
+                      className="flex items-center gap-1.5"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      <span>
-                        {task.status === "REVISION"
-                          ? "Submit Revision"
-                          : task.status === "PENDING"
-                          ? "Submit Work"
-                          : "Open Details"}
-                      </span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => openDetailsDrawer({ task })}
+                        className="min-h-[44px] px-2.5 text-xs font-semibold text-gray-500 dark:text-gray-300 hover:text-brand-accent cursor-pointer"
+                      >
+                        Details
+                      </button>
+
+                      {task.status !== "APPROVED" && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openSubmitDrawer({
+                              task,
+                              focusForm: true,
+                            })
+                          }
+                          className="min-h-[44px] px-3.5 rounded-xl bg-brand-primary/10 dark:bg-brand-primary text-brand-primary dark:text-brand-accent text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <span>
+                            {task.status === "REVISION"
+                              ? "Submit Revision"
+                              : "Submit Work"}
+                          </span>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               );

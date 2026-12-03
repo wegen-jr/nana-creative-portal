@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   Loader2,
   CheckCircle2,
@@ -9,7 +9,7 @@ import {
   Link as LinkIcon,
   ExternalLink,
   Calendar,
-  DollarSign,
+  Banknote,
   User,
   Building2,
   FileText,
@@ -17,13 +17,24 @@ import {
   Clock,
   Send,
   Video,
+  Layers,
+  Mail,
 } from "lucide-react";
 import SlidingDrawer from "@/components/common/SlidingDrawer";
-import { Task, TaskSubmission } from "@/types/api.types";
+import {
+  ServiceDepartment,
+  Task,
+  TaskSubmission,
+} from "@/types/api.types";
 import taskSubmissionService from "@/services/taskSubmissionService";
 import { useToast } from "@/contexts/ToastContext";
 import ConfirmationModal from "@/components/common/ConfirmationModal";
-import { safeDateTime, safeNumber } from "@/utils/apiHelpers";
+import { formatEtb, safeDateTime, safeString } from "@/utils/apiHelpers";
+import { getServiceAssetProfile } from "@/utils/serviceAssetHelpers";
+import {
+  isCleanDisplayName,
+  resolveTaskRateEtb,
+} from "@/utils/workspaceHelpers";
 
 interface TaskSubmissionDrawerProps {
   isOpen: boolean;
@@ -33,9 +44,12 @@ interface TaskSubmissionDrawerProps {
   resolvedNames?: {
     companyName?: string;
     serviceName?: string;
+    serviceCode?: string;
+    service?: ServiceDepartment;
     tierName?: string;
     assigneeName?: string;
-    rateUsd?: number;
+    assigneeEmail?: string;
+    rateEtb?: number;
   };
 }
 
@@ -58,9 +72,9 @@ export default function TaskSubmissionDrawer({
 
   // Submit Work form state (Video Link vs Document Reference)
   const [showSubmitWork, setShowSubmitWork] = useState(false);
-  const [deliverableMode, setDeliverableMode] = useState<"VIDEO_LINK" | "DOCUMENT_FILE">(
-    "VIDEO_LINK"
-  );
+  const [deliverableMode, setDeliverableMode] = useState<
+    "VIDEO_LINK" | "DOCUMENT_FILE"
+  >("VIDEO_LINK");
   const [videoUrl, setVideoUrl] = useState("");
   const [fileUrl, setFileUrl] = useState("");
   const [originalName, setOriginalName] = useState("");
@@ -72,6 +86,21 @@ export default function TaskSubmissionDrawer({
   const [isApproving, setIsApproving] = useState(false);
 
   const taskId = task?.id || "";
+
+  const serviceDisplay = isCleanDisplayName(task?.service?.name)
+    ? task!.service!.name
+    : isCleanDisplayName(resolvedNames?.serviceName)
+    ? resolvedNames!.serviceName!
+    : "—";
+
+  const assetProfile = useMemo(
+    () =>
+      getServiceAssetProfile(
+        task?.service || resolvedNames?.service,
+        serviceDisplay !== "—" ? serviceDisplay : undefined
+      ),
+    [task?.service, resolvedNames?.service, serviceDisplay]
+  );
 
   const loadSubmissions = useCallback(async () => {
     if (!taskId) return;
@@ -94,7 +123,7 @@ export default function TaskSubmissionDrawer({
       setShowRevisionForm(false);
       setAdminFeedback("");
       setShowSubmitWork(false);
-      setDeliverableMode("VIDEO_LINK");
+      setDeliverableMode(assetProfile.defaultDeliverableMode);
       setVideoUrl("");
       setFileUrl("");
       setOriginalName("");
@@ -122,24 +151,35 @@ export default function TaskSubmissionDrawer({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, taskId]);
+  }, [isOpen, taskId, assetProfile.defaultDeliverableMode]);
 
   if (!task) return null;
 
-  const companyDisplay =
-    task.company?.companyName || resolvedNames?.companyName || "Client Account";
-  const serviceDisplay =
-    task.service?.name || resolvedNames?.serviceName || "Production Service";
-  const tierDisplay = task.tier?.name || resolvedNames?.tierName || "Standard";
-  const assigneeDisplay =
-    task.assignedTo?.name || resolvedNames?.assigneeName || "Unassigned";
-  const rateDisplay = safeNumber(
-    task.rateLockedUsd ??
-      resolvedNames?.rateUsd ??
-      task.defaultRateUsd ??
-      task.tier?.defaultRateUsd,
-    0
-  );
+  const companyDisplay = isCleanDisplayName(task.company?.companyName)
+    ? task.company!.companyName
+    : isCleanDisplayName(resolvedNames?.companyName)
+    ? resolvedNames!.companyName!
+    : "—";
+  const tierDisplay = isCleanDisplayName(task.tier?.name)
+    ? task.tier!.name
+    : isCleanDisplayName(resolvedNames?.tierName)
+    ? resolvedNames!.tierName!
+    : "—";
+  const assigneeDisplay = isCleanDisplayName(task.assignedTo?.name)
+    ? task.assignedTo!.name
+    : isCleanDisplayName(resolvedNames?.assigneeName)
+    ? resolvedNames!.assigneeName!
+    : safeString(
+        task.assignedTo?.email || resolvedNames?.assigneeEmail
+      ).trim() || "—";
+  const assigneeEmail =
+    safeString(task.assignedTo?.email).trim() ||
+    safeString(resolvedNames?.assigneeEmail).trim();
+
+  const rateDisplay =
+    resolvedNames?.rateEtb && resolvedNames.rateEtb > 0
+      ? resolvedNames.rateEtb
+      : resolveTaskRateEtb(task);
 
   // Most recent submission is targeted for approval or revision feedback
   const latestSubmission = submissions.length > 0 ? submissions[0] : null;
@@ -200,7 +240,7 @@ export default function TaskSubmissionDrawer({
 
     if (deliverableMode === "VIDEO_LINK") {
       if (!videoUrl.trim()) {
-        toast.error("Please provide a valid video link.");
+        toast.error(`Please provide a valid ${assetProfile.linkOptionLabel.toLowerCase()}.`);
         return;
       }
       try {
@@ -211,13 +251,13 @@ export default function TaskSubmissionDrawer({
       }
     } else {
       if (!fileUrl.trim()) {
-        toast.error("Please provide the document file URL.");
+        toast.error(`Please provide a valid ${assetProfile.fileOptionLabel.toLowerCase()} URL.`);
         return;
       }
       try {
         new URL(fileUrl.trim());
       } catch {
-        toast.error("Please enter a valid document URL (including https://).");
+        toast.error("Please enter a valid file URL (including https://).");
         return;
       }
     }
@@ -233,7 +273,7 @@ export default function TaskSubmissionDrawer({
         const derivedName =
           originalName.trim() ||
           fileUrl.trim().split("/").pop()?.split("?")[0] ||
-          "deliverable-document.pdf";
+          assetProfile.fileNamePlaceholder;
         const fileKey = `submissions/${task.id}/${Date.now()}-${derivedName}`;
         await taskSubmissionService.submitFile(task.id, {
           fileKey,
@@ -300,10 +340,16 @@ export default function TaskSubmissionDrawer({
       widthClass="sm:max-w-xl lg:w-[48vw] lg:max-w-3xl"
     >
       <div className="space-y-6">
-        {/* Status & Priority Ribbon */}
+        {/* Status, Department & ETB Rate Ribbon */}
         <div className="p-4 rounded-2xl bg-bg-app border border-border-subtle flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 flex-wrap">
             {getStatusBadge(task.status || "PENDING")}
+            <span
+              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${assetProfile.badgeClass}`}
+            >
+              <Layers className="w-3 h-3" />
+              <span>{assetProfile.departmentName}</span>
+            </span>
             {task.isUrgent && (
               <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-500/10 text-red-500 border border-red-500/20 animate-pulse">
                 URGENT
@@ -311,49 +357,56 @@ export default function TaskSubmissionDrawer({
             )}
           </div>
 
-          <div className="flex items-center gap-1 text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-xl">
-            <DollarSign className="w-4 h-4" />
-            <span>{rateDisplay.toFixed(2)} USD</span>
+          <div className="flex items-center gap-1.5 text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-xl">
+            <Banknote className="w-4 h-4" />
+            <span>{formatEtb(rateDisplay)}</span>
           </div>
         </div>
 
         {/* Task Context Details Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div className="p-3 rounded-xl bg-bg-app border border-border-subtle">
             <span className="text-[10px] text-gray-400 uppercase tracking-wider block">
-              Client
+              Client Company
             </span>
-            <p className="font-bold text-text-primary mt-0.5 truncate flex items-center gap-1">
-              <Building2 className="w-3 h-3 text-gray-400 shrink-0" />
+            <p className="font-bold text-text-primary mt-0.5 truncate flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5 text-brand-accent shrink-0" />
               <span className="truncate">{companyDisplay}</span>
             </p>
           </div>
 
           <div className="p-3 rounded-xl bg-bg-app border border-border-subtle">
             <span className="text-[10px] text-gray-400 uppercase tracking-wider block">
-              Creator
+              Assigned Creator
             </span>
-            <p className="font-bold text-text-primary mt-0.5 truncate flex items-center gap-1">
-              <User className="w-3 h-3 text-gray-400 shrink-0" />
+            <p className="font-bold text-text-primary mt-0.5 truncate flex items-center gap-1.5">
+              <User className="w-3.5 h-3.5 text-brand-accent shrink-0" />
               <span className="truncate">{assigneeDisplay}</span>
             </p>
+            {assigneeEmail && (
+              <p className="text-[11px] text-gray-400 font-mono truncate flex items-center gap-1 mt-0.5">
+                <Mail className="w-3 h-3 shrink-0" />
+                <span className="truncate">{assigneeEmail}</span>
+              </p>
+            )}
           </div>
 
           <div className="p-3 rounded-xl bg-bg-app border border-border-subtle">
             <span className="text-[10px] text-gray-400 uppercase tracking-wider block">
-              Deliverable Tier
+              Service &amp; Pricing Tier
             </span>
             <p className="font-bold text-text-primary mt-0.5 truncate">
-              {serviceDisplay} • {tierDisplay}
+              {assetProfile.departmentName}
+              {tierDisplay !== "—" ? ` • ${tierDisplay}` : ""}
             </p>
           </div>
 
           <div className="p-3 rounded-xl bg-bg-app border border-border-subtle">
             <span className="text-[10px] text-gray-400 uppercase tracking-wider block">
-              Posting Time
+              Posting Schedule
             </span>
-            <p className="font-mono font-semibold text-text-primary mt-0.5 truncate flex items-center gap-1">
-              <Calendar className="w-3 h-3 text-gray-400 shrink-0" />
+            <p className="font-mono font-semibold text-text-primary mt-0.5 truncate flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-gray-400 shrink-0" />
               <span className="truncate">
                 {task.postingDate || "—"} {task.postingTime || ""}
               </span>
@@ -361,14 +414,14 @@ export default function TaskSubmissionDrawer({
           </div>
         </div>
 
-        {/* Raw Assets URL Link */}
+        {/* Service-Aware Source Assets URL Link */}
         {task.rawAssetsUrl && (
           <div className="p-3.5 rounded-xl bg-bg-app border border-border-subtle flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0 pr-2">
               <LinkIcon className="w-4 h-4 text-brand-accent shrink-0" />
               <div className="min-w-0">
                 <span className="text-[10px] uppercase font-bold text-gray-400 block">
-                  Raw Footage &amp; Assets Folder
+                  {assetProfile.sourceAssetLabel}
                 </span>
                 <p className="text-xs text-text-primary font-mono truncate">
                   {task.rawAssetsUrl}
@@ -381,7 +434,7 @@ export default function TaskSubmissionDrawer({
               rel="noopener noreferrer"
               className="min-h-[44px] px-3.5 py-2 rounded-lg bg-brand-primary text-white text-xs font-bold hover:bg-brand-accent hover:text-brand-primary transition-colors flex items-center gap-1 shrink-0"
             >
-              <span>Open Folder</span>
+              <span>{assetProfile.sourceAssetActionLabel}</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
           </div>
@@ -422,7 +475,7 @@ export default function TaskSubmissionDrawer({
             )}
           </div>
 
-          {/* Inline Deliverable Submission Form */}
+          {/* Inline Service-Adapted Deliverable Submission Form */}
           {showSubmitWork && (
             <form
               onSubmit={handleSubmitWork}
@@ -430,7 +483,7 @@ export default function TaskSubmissionDrawer({
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <p className="text-xs font-bold text-text-primary">
-                  Submit Finished Deliverable
+                  Submit {assetProfile.departmentName} Deliverable
                 </p>
 
                 <div className="flex items-center gap-1 p-1 rounded-xl bg-bg-surface border border-border-subtle text-xs">
@@ -444,7 +497,7 @@ export default function TaskSubmissionDrawer({
                     }`}
                   >
                     <Video className="w-3.5 h-3.5" />
-                    <span>Video Link</span>
+                    <span>{assetProfile.linkOptionLabel}</span>
                   </button>
                   <button
                     type="button"
@@ -456,7 +509,7 @@ export default function TaskSubmissionDrawer({
                     }`}
                   >
                     <FileText className="w-3.5 h-3.5" />
-                    <span>Document Link</span>
+                    <span>{assetProfile.fileOptionLabel}</span>
                   </button>
                 </div>
               </div>
@@ -464,13 +517,13 @@ export default function TaskSubmissionDrawer({
               {deliverableMode === "VIDEO_LINK" ? (
                 <div>
                   <label className="block text-[11px] font-bold text-gray-400 uppercase mb-1">
-                    Finished Video URL (YouTube, Google Drive, Vimeo)
+                    {assetProfile.linkInputLabel}
                   </label>
                   <input
                     type="url"
                     value={videoUrl}
                     onChange={(e) => setVideoUrl(e.target.value)}
-                    placeholder="https://drive.google.com/file/d/final-cut/view"
+                    placeholder={assetProfile.linkInputPlaceholder}
                     className="w-full h-11 px-3 rounded-xl border border-border-subtle text-xs font-mono text-text-primary outline-none bg-bg-surface focus:border-brand-accent"
                   />
                 </div>
@@ -478,25 +531,25 @@ export default function TaskSubmissionDrawer({
                 <div className="space-y-3">
                   <div>
                     <label className="block text-[11px] font-bold text-gray-400 uppercase mb-1">
-                      Document Cloud URL (PDF, Script, Brief)
+                      {assetProfile.fileInputLabel}
                     </label>
                     <input
                       type="url"
                       value={fileUrl}
                       onChange={(e) => setFileUrl(e.target.value)}
-                      placeholder="https://cdn.example.com/uploads/final-script.pdf"
+                      placeholder={assetProfile.fileInputPlaceholder}
                       className="w-full h-11 px-3 rounded-xl border border-border-subtle text-xs font-mono text-text-primary outline-none bg-bg-surface focus:border-brand-accent"
                     />
                   </div>
                   <div>
                     <label className="block text-[11px] font-bold text-gray-400 uppercase mb-1">
-                      Document Filename
+                      Deliverable Filename
                     </label>
                     <input
                       type="text"
                       value={originalName}
                       onChange={(e) => setOriginalName(e.target.value)}
-                      placeholder="final-script.pdf"
+                      placeholder={assetProfile.fileNamePlaceholder}
                       className="w-full h-11 px-3 rounded-xl border border-border-subtle text-xs text-text-primary outline-none bg-bg-surface focus:border-brand-accent"
                     />
                   </div>
@@ -505,13 +558,13 @@ export default function TaskSubmissionDrawer({
 
               <div>
                 <label className="block text-[11px] font-bold text-gray-400 uppercase mb-1">
-                  Delivery Notes
+                  {assetProfile.notesLabel}
                 </label>
                 <textarea
                   rows={2}
                   value={submissionNotes}
                   onChange={(e) => setSubmissionNotes(e.target.value)}
-                  placeholder="e.g. Added Amharic subtitles and sound mix."
+                  placeholder={assetProfile.notesPlaceholder}
                   className="w-full p-2.5 rounded-xl border border-border-subtle text-xs text-text-primary outline-none bg-bg-surface resize-none focus:border-brand-accent"
                 />
               </div>
@@ -551,7 +604,7 @@ export default function TaskSubmissionDrawer({
                 No submissions received yet
               </p>
               <p className="text-[11px]">
-                The assigned creator has not yet submitted a video link or deliverable document.
+                The assigned creator has not yet submitted a {assetProfile.departmentName.toLowerCase()} deliverable.
               </p>
             </div>
           ) : (
@@ -567,9 +620,20 @@ export default function TaskSubmissionDrawer({
                     className="p-4 rounded-xl bg-bg-app border border-border-subtle space-y-2.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-text-primary">
-                        Version #{versionLabel}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-text-primary">
+                          Version #{versionLabel}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${assetProfile.badgeClass}`}
+                        >
+                          {videoHref
+                            ? assetProfile.deliverableLinkBadge
+                            : sub.fileUrl
+                            ? assetProfile.deliverableFileBadge
+                            : assetProfile.notesOnlyLabel}
+                        </span>
+                      </div>
                       <span className="text-[11px] text-gray-400 font-mono">
                         {safeDateTime(sub.createdAt)}
                       </span>
@@ -586,7 +650,7 @@ export default function TaskSubmissionDrawer({
                           rel="noopener noreferrer"
                           className="min-h-[36px] px-2 text-xs font-bold text-brand-primary dark:text-brand-accent flex items-center gap-1 hover:underline shrink-0"
                         >
-                          <span>Open Video</span>
+                          <span>Open {assetProfile.deliverableLinkBadge}</span>
                           <ExternalLink className="w-3.5 h-3.5" />
                         </a>
                       </div>
@@ -595,7 +659,7 @@ export default function TaskSubmissionDrawer({
                     {sub.fileUrl && (
                       <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-bg-surface border border-border-subtle">
                         <span className="text-xs font-mono truncate max-w-[70%] text-text-primary">
-                          {sub.originalName || "Document Deliverable"}
+                          {sub.originalName || assetProfile.deliverableFileBadge}
                         </span>
                         <a
                           href={sub.fileUrl}
@@ -612,7 +676,7 @@ export default function TaskSubmissionDrawer({
                     {sub.notes && (
                       <p className="text-xs text-gray-500 dark:text-gray-400 bg-bg-surface p-2.5 rounded-lg border border-border-subtle">
                         <span className="font-semibold text-text-primary">
-                          Notes:{" "}
+                          {assetProfile.notesLabel}:{" "}
                         </span>
                         {sub.notes}
                       </p>
@@ -644,7 +708,7 @@ export default function TaskSubmissionDrawer({
                   Request Revisions from Creator
                 </p>
                 <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">
-                  Provide actionable feedback (e.g. timestamps, audio levels, caption edits). Task will move to Revision.
+                  Provide actionable feedback for the creator. Task will move to Revision.
                 </p>
               </div>
             </div>
@@ -653,7 +717,7 @@ export default function TaskSubmissionDrawer({
               rows={3}
               value={adminFeedback}
               onChange={(e) => setAdminFeedback(e.target.value)}
-              placeholder="e.g. Please slow down the cut at 0:14 and correct the website link in the lower third."
+              placeholder="e.g. Please adjust the hook timing and update the caption text."
               className="w-full p-3 rounded-xl border border-amber-500/40 bg-bg-surface text-xs outline-none focus:ring-1 focus:ring-amber-500 resize-none text-text-primary"
             />
 
@@ -733,8 +797,10 @@ export default function TaskSubmissionDrawer({
         onClose={() => setShowApproveConfirm(false)}
         onConfirm={handleApprove}
         title="Approve Deliverable & Authorize Payout"
-        message={`Are you sure you want to approve "${task.title}"? This marks the deliverable approved and schedules a $${rateDisplay.toFixed(2)} USD payout for ${assigneeDisplay} in the upcoming payroll cycle.`}
-        warningNote="Once approved, the task rate is locked and added to the 10th-of-month cycle summary."
+        message={`Are you sure you want to approve "${task.title}"? This marks the deliverable approved and schedules a ${formatEtb(
+          rateDisplay
+        )} payout for ${assigneeDisplay} in the upcoming payroll cycle.`}
+        warningNote="Once approved, the task rate is locked in ETB and added to the 10th-of-month cycle summary."
         confirmText="Approve & Lock Payroll"
         confirmVariant="warning"
         isLoading={isApproving}

@@ -4,18 +4,36 @@ import {
   ServiceTier,
   Task,
   TaskSubmission,
+  UserResponseDto,
 } from "@/types/api.types";
-import { safeDate, safeNumber, safeString } from "@/utils/apiHelpers";
+import {
+  pickMonetaryAmount,
+  safeDate,
+  safeNumber,
+  safeString,
+} from "@/utils/apiHelpers";
+import {
+  getServiceAssetProfile,
+  ServiceAssetProfile,
+} from "@/utils/serviceAssetHelpers";
 
 export interface ResolvedTaskDetails {
   companyName: string;
   serviceName: string;
+  serviceCode: string;
   tierName: string;
-  rateUsd: number;
+  assigneeName: string;
+  assigneeEmail: string;
+  rateEtb: number;
   deadlineDisplay: string;
   postingDisplay: string;
   isOverdue: boolean;
   metadataEntries: Array<{ label: string; value: string }>;
+  company?: Company;
+  service?: ServiceDepartment;
+  tier?: ServiceTier;
+  assignee?: UserResponseDto;
+  assetProfile: ServiceAssetProfile;
 }
 
 export interface SubmissionWithTask extends TaskSubmission {
@@ -33,10 +51,65 @@ export interface TaskStatusMeta {
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const LEGACY_PLACEHOLDERS = new Set([
+  "client account",
+  "assigned creator",
+  "unassigned",
+  "creative service",
+  "production service",
+  "standard deliverable",
+  "client",
+  "creator",
+]);
+
 export function looksLikeInternalId(value?: string | null): boolean {
   if (!value) return false;
   const trimmed = value.trim();
   return UUID_REGEX.test(trimmed) || /^c[a-z0-9]{20,}$/i.test(trimmed);
+}
+
+export function isCleanDisplayName(value?: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (looksLikeInternalId(trimmed)) return false;
+  if (LEGACY_PLACEHOLDERS.has(trimmed.toLowerCase())) return false;
+  return true;
+}
+
+export function resolveTierRateEtb(
+  tier?: Partial<ServiceTier> | null
+): number {
+  if (!tier) return 0;
+  return pickMonetaryAmount(
+    tier.defaultRateEtb,
+    tier.rateEtb,
+    tier.defaultRate,
+    tier.rate,
+    tier.price,
+    tier.amount,
+    tier.defaultRateUsd,
+    tier.rateUsd
+  );
+}
+
+export function resolveTaskRateEtb(
+  task?: Partial<Task> | null,
+  tiersMap: Record<string, ServiceTier> = {}
+): number {
+  if (!task) return 0;
+  const tier = task.tier || (task.tierId ? tiersMap[task.tierId] : undefined);
+  return pickMonetaryAmount(
+    task.rateLockedEtb,
+    task.rateEtb,
+    task.rateLocked,
+    task.rateLockedUsd,
+    task.price,
+    task.amount,
+    task.rate,
+    task.defaultRateUsd,
+    resolveTierRateEtb(tier)
+  );
 }
 
 export function sanitizeHttpUrl(raw?: unknown): string | null {
@@ -133,7 +206,8 @@ export function resolveTaskDetails(
   task: Task,
   companiesMap: Record<string, Company> = {},
   servicesMap: Record<string, ServiceDepartment> = {},
-  tiersMap: Record<string, ServiceTier> = {}
+  tiersMap: Record<string, ServiceTier> = {},
+  usersMap: Record<string, UserResponseDto> = {}
 ): ResolvedTaskDetails {
   const company =
     task.company || (task.companyId ? companiesMap[task.companyId] : undefined);
@@ -141,27 +215,34 @@ export function resolveTaskDetails(
     task.service || (task.serviceId ? servicesMap[task.serviceId] : undefined);
   const tier =
     task.tier || (task.tierId ? tiersMap[task.tierId] : undefined);
+  const assigneeId = task.assignedToId || task.userId || task.assignedTo?.id;
+  const assignee =
+    task.assignedTo ||
+    task.user ||
+    (assigneeId ? usersMap[assigneeId] : undefined);
 
   const rawCompanyName = safeString(company?.companyName).trim();
   const rawServiceName = safeString(service?.name).trim();
   const rawTierName = safeString(tier?.name).trim();
+  const rawAssigneeName = safeString(assignee?.name).trim();
+  const rawAssigneeEmail = safeString(assignee?.email).trim();
 
-  const companyName =
-    rawCompanyName && !looksLikeInternalId(rawCompanyName)
-      ? rawCompanyName
-      : "Client Account";
-  const serviceName =
-    rawServiceName && !looksLikeInternalId(rawServiceName)
-      ? rawServiceName
-      : "Creative Service";
-  const tierName =
-    rawTierName && !looksLikeInternalId(rawTierName)
-      ? rawTierName
-      : "Standard Deliverable";
+  const companyName = isCleanDisplayName(rawCompanyName)
+    ? rawCompanyName
+    : "—";
+  const serviceName = isCleanDisplayName(rawServiceName)
+    ? rawServiceName
+    : "—";
+  const tierName = isCleanDisplayName(rawTierName) ? rawTierName : "—";
+  const assigneeName = isCleanDisplayName(rawAssigneeName)
+    ? rawAssigneeName
+    : rawAssigneeEmail || "—";
+  const assigneeEmail = rawAssigneeEmail;
 
-  const rateUsd = safeNumber(
-    task.rateLockedUsd ?? task.defaultRateUsd ?? tier?.defaultRateUsd,
-    0
+  const rateEtb = resolveTaskRateEtb(task, tiersMap);
+  const assetProfile = getServiceAssetProfile(
+    service,
+    serviceName !== "—" ? serviceName : undefined
   );
 
   const deadlineDate = parseDeadlineDate(task);
@@ -210,12 +291,20 @@ export function resolveTaskDetails(
   return {
     companyName,
     serviceName,
+    serviceCode: safeString(service?.code).trim().toUpperCase(),
     tierName,
-    rateUsd,
+    assigneeName,
+    assigneeEmail,
+    rateEtb,
     deadlineDisplay,
     postingDisplay,
     isOverdue,
     metadataEntries,
+    company,
+    service,
+    tier,
+    assignee,
+    assetProfile,
   };
 }
 
@@ -285,7 +374,10 @@ export function getLatestRevisionFeedback(
   return null;
 }
 
-export function getSubmissionMedia(sub: TaskSubmission) {
+export function getSubmissionMedia(
+  sub: TaskSubmission,
+  assetProfile?: ServiceAssetProfile
+) {
   const videoHref = sanitizeHttpUrl(sub.url || sub.videoUrl);
   const fileHref = sanitizeHttpUrl(sub.fileUrl);
   const isVideo =
@@ -295,9 +387,14 @@ export function getSubmissionMedia(sub: TaskSubmission) {
     (sub.deliverableType === "DOCUMENT_FILE" || Boolean(fileHref));
   const href = videoHref || fileHref;
   const label = isVideo
-    ? "View Video Deliverable"
+    ? assetProfile?.deliverableLinkBadge || "View Deliverable Link"
     : sub.originalName ||
-      (fileHref ? deriveFilenameFromUrl(fileHref, "Document File") : "View Deliverable");
+      (fileHref
+        ? deriveFilenameFromUrl(
+            fileHref,
+            assetProfile?.deliverableFileBadge || "Deliverable File"
+          )
+        : assetProfile?.notesOnlyLabel || "Delivery Notes");
 
   return {
     videoHref,

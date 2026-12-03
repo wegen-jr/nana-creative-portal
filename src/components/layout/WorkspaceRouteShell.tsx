@@ -6,8 +6,52 @@ import WorkspaceHeader from "@/components/layout/WorkspaceHeader";
 import PageTransition from "@/components/layout/PageTransition";
 import AuthGuard from "@/components/auth/AuthGuard";
 import ErrorBoundary from "@/components/common/ErrorBoundary";
-import { WorkspaceProvider } from "@/contexts/WorkspaceContext";
+import { WorkspaceProvider, useWorkspace } from "@/contexts/WorkspaceContext";
+import { useAuth } from "@/hooks/useAuth";
 import CreatorSubmissionDrawer from "@/components/workspace/CreatorSubmissionDrawer";
+import DeliverableDetailsDrawer from "@/components/common/DeliverableDetailsDrawer";
+
+function WorkspaceGlobalDrawers() {
+  const { user } = useAuth();
+  const {
+    companiesMap,
+    servicesMap,
+    tiersMap,
+    detailsContext,
+    closeDetailsDrawer,
+    openSubmitDrawer,
+  } = useWorkspace();
+
+  const detailTask = detailsContext?.task || detailsContext?.payrollItem?.parentTask;
+  const canSubmit = detailTask && detailTask.status !== "APPROVED";
+
+  return (
+    <>
+      <CreatorSubmissionDrawer />
+      <DeliverableDetailsDrawer
+        isOpen={!!detailsContext}
+        onClose={closeDetailsDrawer}
+        context={detailsContext}
+        companiesMap={companiesMap}
+        servicesMap={servicesMap}
+        tiersMap={tiersMap}
+        currentUser={user}
+        primaryActionLabel={
+          canSubmit
+            ? detailTask.status === "REVISION"
+              ? "Submit Revision"
+              : "Submit Deliverable"
+            : undefined
+        }
+        onPrimaryAction={
+          canSubmit
+            ? (task) => openSubmitDrawer({ task, focusForm: true })
+            : undefined
+        }
+      />
+    </>
+  );
+}
 
 export default function WorkspaceRouteShell({
   children,
@@ -39,8 +83,8 @@ export default function WorkspaceRouteShell({
               </main>
             </div>
 
-            {/* Global Deliverable Submission Drawer */}
-            <CreatorSubmissionDrawer />
+            {/* Global Deliverable Submission & Details Drawers */}
+            <WorkspaceGlobalDrawers />
           </div>
         </WorkspaceProvider>
       </AuthGuard>
