@@ -443,17 +443,19 @@ export default function ContactRequestsPage() {
                 </tr>
               ) : (
                 filteredContacts.map((contact) => {
-                  const name = safeString(contact.name, "Client Inquiry");
+                  const name = safeString(contact.name, "—");
                   const currentStatus =
                     statusMap[contact.id] || contact.status || "pending";
                   const initials =
-                    name
-                      .split(" ")
-                      .filter(Boolean)
-                      .map((n) => n[0])
-                      .join("")
-                      .toUpperCase()
-                      .slice(0, 2) || "CL";
+                    name !== "—"
+                      ? name
+                          .split(" ")
+                          .filter(Boolean)
+                          .map((n) => n[0])
+                          .join("")
+                          .toUpperCase()
+                          .slice(0, 2)
+                      : "—";
 
                   return (
                     <tr
@@ -473,10 +475,7 @@ export default function ContactRequestsPage() {
                             <p className="text-gray-400 text-[11px] truncate flex items-center gap-1 mt-0.5">
                               <Building2 className="w-3 h-3 text-brand-accent shrink-0" />
                               <span className="truncate">
-                                {safeString(
-                                  contact.companyName,
-                                  "Individual Client"
-                                )}
+                                {safeString(contact.companyName, "—")}
                               </span>
                             </p>
                           </div>
@@ -485,7 +484,7 @@ export default function ContactRequestsPage() {
 
                       <td className="py-4 px-6 whitespace-nowrap">
                         <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold bg-brand-primary/10 dark:bg-brand-primary/40 text-brand-primary dark:text-brand-accent border border-brand-accent/20">
-                          {safeString(contact.service, "Inquiry")}
+                          {safeString(contact.service, "—")}
                         </span>
                       </td>
 
@@ -584,17 +583,19 @@ export default function ContactRequestsPage() {
           </div>
         ) : (
           filteredContacts.map((contact) => {
-            const name = safeString(contact.name, "Client Inquiry");
+            const name = safeString(contact.name, "—");
             const currentStatus =
               statusMap[contact.id] || contact.status || "pending";
             const initials =
-              name
-                .split(" ")
-                .filter(Boolean)
-                .map((n) => n[0])
-                .join("")
-                .toUpperCase()
-                .slice(0, 2) || "CL";
+              name !== "—"
+                ? name
+                    .split(" ")
+                    .filter(Boolean)
+                    .map((n) => n[0])
+                    .join("")
+                    .toUpperCase()
+                    .slice(0, 2)
+                : "—";
 
             return (
               <div
@@ -614,7 +615,7 @@ export default function ContactRequestsPage() {
                       <p className="text-xs text-gray-500 dark:text-gray-400 truncate flex items-center gap-1 mt-0.5">
                         <Building2 className="w-3 h-3 text-brand-accent shrink-0" />
                         <span className="truncate">
-                          {safeString(contact.companyName, "Individual Client")}
+                          {safeString(contact.companyName, "—")}
                         </span>
                       </p>
                     </div>
@@ -642,7 +643,7 @@ export default function ContactRequestsPage() {
 
                 <div className="flex items-center justify-between text-xs pt-1 border-t border-border-subtle/60">
                   <span className="px-2.5 py-0.5 rounded-md font-bold text-[11px] bg-brand-primary/10 text-brand-primary dark:text-brand-accent border border-brand-accent/20">
-                    {safeString(contact.service, "Inquiry")}
+                    {safeString(contact.service, "—")}
                   </span>
                   <span className="text-[11px] text-gray-400 flex items-center gap-1">
                     <Calendar className="w-3 h-3" />

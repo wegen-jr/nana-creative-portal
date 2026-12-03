@@ -54,23 +54,11 @@ import {
 
 function getDefaultPeriodLabel(): string {
   const today = new Date();
-  const monthNames = [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
-  ];
-  const curMonth = monthNames[today.getMonth()];
-  const nextMonth = monthNames[(today.getMonth() + 1) % 12];
-  return `${curMonth} 10, ${today.getFullYear()} – ${nextMonth} 9, ${today.getFullYear()}`;
+  const nextMonthDate = new Date(today.getFullYear(), today.getMonth() + 1, 1);
+  const monthFmt = new Intl.DateTimeFormat("en-US", { month: "short" });
+  return `${monthFmt.format(today)} 10, ${today.getFullYear()} – ${monthFmt.format(
+    nextMonthDate
+  )} 9, ${nextMonthDate.getFullYear()}`;
 }
 
 export default function PayrollPage() {
@@ -345,21 +333,23 @@ export default function PayrollPage() {
       )}
 
       {/* Live Backend Message Status Banner */}
-      {hydratedPayroll.message && (
-        <div className="p-4 rounded-2xl bg-bg-surface border border-border-subtle shadow-sm flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-brand-primary/10 text-brand-primary dark:text-brand-accent flex items-center justify-center shrink-0">
-            <Wallet className="w-5 h-5 text-brand-accent" />
+      {hydratedPayroll.message &&
+        !/\bUSD\b/i.test(hydratedPayroll.message) &&
+        !/1\s*USD/i.test(hydratedPayroll.message) && (
+          <div className="p-4 rounded-2xl bg-bg-surface border border-border-subtle shadow-sm flex items-center gap-3.5">
+            <div className="w-10 h-10 rounded-xl bg-brand-primary/10 text-brand-primary dark:text-brand-accent flex items-center justify-center shrink-0">
+              <Wallet className="w-5 h-5 text-brand-accent" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block font-mono">
+                Cycle Status Message
+              </span>
+              <p className="text-xs sm:text-sm font-semibold text-text-primary leading-relaxed break-words">
+                {hydratedPayroll.message}
+              </p>
+            </div>
           </div>
-          <div className="min-w-0 flex-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block font-mono">
-              Cycle Status Message
-            </span>
-            <p className="text-xs sm:text-sm font-semibold text-text-primary leading-relaxed break-words">
-              {hydratedPayroll.message}
-            </p>
-          </div>
-        </div>
-      )}
+        )}
 
       {/* Financial Metrics Strip (Pure ETB) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">

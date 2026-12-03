@@ -1,12 +1,12 @@
 /**
- * TypeScript interfaces strictly generated from the Nana Creative Swagger API:
- * https://nana-backend-2jvy.onrender.com/docs
+ * TypeScript interfaces strictly generated from the Nana Creative Swagger OpenAPI contract.
  */
 
 // ==========================================
 // 1. AUTHENTICATION & USER PROFILE PAYLOADS
 // ==========================================
 
+export const USER_ROLE_VALUES = ["ADMIN", "USER"] as const;
 export type UserRole = "admin" | "user" | "ADMIN" | "USER" | (string & {});
 
 export interface LoginDto {
@@ -297,6 +297,11 @@ export interface ServiceDepartment {
   id: string;
   code: string;
   name: string;
+  category?: string;
+  department?: string;
+  departmentName?: string;
+  description?: string;
+  deliverableType?: DeliverableType | string;
   isActive: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -324,7 +329,13 @@ export interface CreateServiceTierDto {
 // 9. TASKS & CALENDAR WORKFLOW (SWAGGER SPEC)
 // ==========================================
 
-export type TaskStatus = "PENDING" | "SUBMITTED" | "REVISION" | "APPROVED";
+export const TASK_STATUS_VALUES = [
+  "PENDING",
+  "SUBMITTED",
+  "REVISION",
+  "APPROVED",
+] as const;
+export type TaskStatus = (typeof TASK_STATUS_VALUES)[number];
 
 export interface TaskMetadata {
   durationSec?: number;
@@ -410,7 +421,11 @@ export type RejectTaskDto = RejectSubmissionDto;
 // 10. TASK SUBMISSIONS
 // ==========================================
 
-export type DeliverableType = "VIDEO_LINK" | "DOCUMENT_FILE";
+export const SUBMISSION_DELIVERABLE_TYPES = [
+  "VIDEO_LINK",
+  "DOCUMENT_FILE",
+] as const;
+export type DeliverableType = (typeof SUBMISSION_DELIVERABLE_TYPES)[number];
 
 export interface TaskSubmission {
   id: string;

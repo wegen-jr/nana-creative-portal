@@ -21,12 +21,12 @@ import { useWorkspace } from "@/contexts/WorkspaceContext";
 import AnimatedCounter from "@/components/dashboard/AnimatedCounter";
 import { formatEtb, safeDateTime, safeString } from "@/utils/apiHelpers";
 import {
+  getDynamicDeliverableTypeOptions,
+  getDynamicTaskStatusOptions,
   getSubmissionMedia,
   getTaskStatusMeta,
   resolveTaskDetails,
 } from "@/utils/workspaceHelpers";
-
-type SubmissionStatusFilter = "ALL" | "SUBMITTED" | "REVISION" | "APPROVED";
 
 export default function MySubmissionsPage() {
   const {
@@ -44,9 +44,39 @@ export default function MySubmissionsPage() {
   } = useWorkspace();
 
   const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] =
-    useState<SubmissionStatusFilter>("ALL");
-  const [typeFilter, setTypeFilter] = useState<"ALL" | "VIDEO" | "FILE">("ALL");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [typeFilter, setTypeFilter] = useState<string>("ALL");
+
+  const deliverableTypeOptions = useMemo(
+    () => [
+      { key: "ALL", label: "All Types" },
+      ...getDynamicDeliverableTypeOptions(
+        submissionsWithTasks.map((s) => s.deliverableType)
+      ).map((opt) => ({ key: opt.value, label: opt.label })),
+    ],
+    [submissionsWithTasks]
+  );
+
+  const statusFilterOptions = useMemo(
+    () => [
+      { key: "ALL", label: "All Statuses" },
+      ...getDynamicTaskStatusOptions(
+        submissionsWithTasks.map((s) =>
+          s.isLatestForTask
+            ? s.parentTask?.status || s.status
+            : s.adminFeedback
+            ? "REVISION"
+            : s.status
+        )
+      )
+        .filter((opt) => opt.value !== "PENDING")
+        .map((opt) => ({
+          key: opt.value,
+          label: getTaskStatusMeta(opt.value).submissionLabel,
+        })),
+    ],
+    [submissionsWithTasks]
+  );
 
   const filteredSubmissions = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -58,11 +88,14 @@ export default function MySubmissionsPage() {
         : null;
       const media = getSubmissionMedia(sub, info?.assetProfile);
 
-      const effectiveStatus = sub.isLatestForTask
-        ? parent?.status || sub.status || "SUBMITTED"
-        : sub.adminFeedback
-        ? "REVISION"
-        : sub.status || "SUBMITTED";
+      const effectiveStatus = safeString(
+        sub.isLatestForTask
+          ? parent?.status || sub.status
+          : sub.adminFeedback
+          ? "REVISION"
+          : sub.status,
+        "SUBMITTED"
+      ).toUpperCase();
 
       const matchesSearch =
         !q ||
@@ -77,10 +110,15 @@ export default function MySubmissionsPage() {
       const matchesStatus =
         statusFilter === "ALL" || effectiveStatus === statusFilter;
 
+      const resolvedType = sub.deliverableType
+        ? safeString(sub.deliverableType).toUpperCase()
+        : media.isVideo
+        ? "VIDEO_LINK"
+        : media.isFile
+        ? "DOCUMENT_FILE"
+        : "";
       const matchesType =
-        typeFilter === "ALL" ||
-        (typeFilter === "VIDEO" && media.isVideo) ||
-        (typeFilter === "FILE" && media.isFile);
+        typeFilter === "ALL" || resolvedType === typeFilter;
 
       return matchesSearch && matchesStatus && matchesType;
     });
@@ -258,14 +296,8 @@ export default function MySubmissionsPage() {
             />
           </div>
 
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs self-start lg:self-auto">
-            {(
-              [
-                { key: "ALL", label: "All Types" },
-                { key: "VIDEO", label: "Deliverable Links" },
-                { key: "FILE", label: "Files & Documents" },
-              ] as const
-            ).map((item) => (
+          <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs self-start lg:self-auto">
+            {deliverableTypeOptions.map((item) => (
               <button
                 key={item.key}
                 type="button"
@@ -283,14 +315,7 @@ export default function MySubmissionsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              { key: "ALL", label: "All Statuses" },
-              { key: "SUBMITTED", label: "Awaiting Review" },
-              { key: "REVISION", label: "Revision Cycle" },
-              { key: "APPROVED", label: "Approved" },
-            ] as const
-          ).map((pill) => {
+          {statusFilterOptions.map((pill) => {
             const active = statusFilter === pill.key;
             return (
               <button
@@ -394,7 +419,7 @@ export default function MySubmissionsPage() {
                               v{sub.version ?? 1}
                             </span>
                             <p className="font-bold text-text-primary group-hover:text-brand-accent transition-colors truncate text-sm">
-                              {safeString(parent?.title, "Deliverable")}
+                              {safeString(parent?.title, "—")}
                             </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-400">
@@ -584,7 +609,7 @@ export default function MySubmissionsPage() {
                         )}
                       </div>
                       <h3 className="font-bold text-text-primary text-sm sm:text-base truncate mt-0.5">
-                        {safeString(parent?.title, "Deliverable")}
+                        {safeString(parent?.title, "—")}
                       </h3>
                     </div>
 

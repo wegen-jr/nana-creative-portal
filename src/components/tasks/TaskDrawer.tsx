@@ -338,7 +338,7 @@ export default function TaskDrawer({
                 if (fieldErrors.title)
                   setFieldErrors((p) => ({ ...p, title: "" }));
               }}
-              placeholder="e.g. Vitamin C Serum Hook Reel, Brand Reveal Motion Graphics"
+              placeholder="Enter task title"
               className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-semibold outline-none bg-bg-app text-text-primary transition-all placeholder:text-gray-400 ${
                 fieldErrors.title
                   ? "border-red-500 focus:ring-1 focus:ring-red-500"
@@ -400,7 +400,7 @@ export default function TaskDrawer({
                       value={c.id}
                       className="bg-bg-surface text-text-primary"
                     >
-                      {c.companyName || "Client Company"}
+                      {c.companyName || c.id}
                     </option>
                   ))
                 )}
@@ -435,7 +435,7 @@ export default function TaskDrawer({
                     value=""
                     className="bg-bg-surface text-text-primary"
                   >
-                    No team members found
+                    No users found
                   </option>
                 ) : (
                   users.map((u) => (
@@ -444,8 +444,8 @@ export default function TaskDrawer({
                       value={u.id}
                       className="bg-bg-surface text-text-primary"
                     >
-                      {u.name || u.email || "Team Member"} (
-                      {String(u.role || "USER").toUpperCase()})
+                      {u.name || u.email || u.id}
+                      {u.role ? ` (${String(u.role).toUpperCase()})` : ""}
                     </option>
                   ))
                 )}
@@ -601,12 +601,19 @@ export default function TaskDrawer({
             <label className="block text-xs font-bold text-text-primary uppercase tracking-wider">
               {assetProfile.sourceAssetLabel}
             </label>
-            {selectedService && (
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${assetProfile.badgeClass}`}
-              >
-                {assetProfile.departmentName}
-              </span>
+            {selectedService && assetProfile.hasDepartment && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {assetProfile.departmentCategory && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-bg-app border border-border-subtle text-gray-500 dark:text-gray-300">
+                    {assetProfile.departmentCategory}
+                  </span>
+                )}
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${assetProfile.badgeClass}`}
+                >
+                  {assetProfile.departmentName}
+                </span>
+              </div>
             )}
           </div>
           <div className="relative">

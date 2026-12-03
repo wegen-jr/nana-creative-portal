@@ -20,12 +20,11 @@ import {
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { formatEtb, safeString } from "@/utils/apiHelpers";
 import {
+  getDynamicTaskStatusOptions,
   getLatestRevisionFeedback,
   getTaskStatusMeta,
   resolveTaskDetails,
 } from "@/utils/workspaceHelpers";
-
-type StatusPillKey = "ALL" | "PENDING" | "SUBMITTED" | "REVISION" | "APPROVED";
 
 export default function MyAssignedTasksPage() {
   const {
@@ -43,24 +42,17 @@ export default function MyAssignedTasksPage() {
   } = useWorkspace();
 
   const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusPillKey>("ALL");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [urgentOnly, setUrgentOnly] = useState(false);
 
   const statusCounts = useMemo(() => {
-    const counts: Record<StatusPillKey, number> = {
+    const counts: Record<string, number> = {
       ALL: tasks.length,
-      PENDING: 0,
-      SUBMITTED: 0,
-      REVISION: 0,
-      APPROVED: 0,
     };
     tasks.forEach((t) => {
       if (!t) return;
-      const st = (t.status || "PENDING").toUpperCase();
-      if (st === "PENDING") counts.PENDING += 1;
-      else if (st === "SUBMITTED") counts.SUBMITTED += 1;
-      else if (st === "REVISION") counts.REVISION += 1;
-      else if (st === "APPROVED") counts.APPROVED += 1;
+      const st = safeString(t.status, "PENDING").toUpperCase();
+      counts[st] = (counts[st] ?? 0) + 1;
     });
     return counts;
   }, [tasks]);
@@ -87,7 +79,8 @@ export default function MyAssignedTasksPage() {
         brief.includes(q);
 
       const matchesStatus =
-        statusFilter === "ALL" || task.status === statusFilter;
+        statusFilter === "ALL" ||
+        safeString(task.status).toUpperCase() === statusFilter;
       const matchesUrgent = !urgentOnly || task.isUrgent === true;
 
       return matchesSearch && matchesStatus && matchesUrgent;
@@ -102,13 +95,16 @@ export default function MyAssignedTasksPage() {
     tiersMap,
   ]);
 
-  const statusPills: Array<{ key: StatusPillKey; label: string }> = [
-    { key: "ALL", label: "All" },
-    { key: "PENDING", label: "In Progress / Pending" },
-    { key: "SUBMITTED", label: "Submitted" },
-    { key: "REVISION", label: "Revision Needed" },
-    { key: "APPROVED", label: "Approved" },
-  ];
+  const statusPills = useMemo(
+    () => [
+      { key: "ALL", label: "All" },
+      ...getDynamicTaskStatusOptions(tasks.map((t) => t?.status)).map((opt) => ({
+        key: opt.value,
+        label: opt.label,
+      })),
+    ],
+    [tasks]
+  );
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -205,7 +201,7 @@ export default function MyAssignedTasksPage() {
         <div className="flex flex-wrap items-center gap-2">
           {statusPills.map((pill) => {
             const active = statusFilter === pill.key;
-            const count = statusCounts[pill.key];
+            const count = statusCounts[pill.key] ?? 0;
             return (
               <button
                 key={pill.key}
@@ -304,7 +300,7 @@ export default function MyAssignedTasksPage() {
                               </span>
                             )}
                             <p className="font-bold text-text-primary group-hover:text-brand-accent transition-colors truncate text-sm">
-                              {safeString(task.title, "Assigned Task")}
+                              {safeString(task.title, "—")}
                             </p>
                           </div>
                           <div className="flex items-center gap-1.5 flex-wrap">
@@ -480,7 +476,7 @@ export default function MyAssignedTasksPage() {
                         </span>
                       </div>
                       <h3 className="font-bold text-text-primary text-base truncate">
-                        {safeString(task.title, "Assigned Task")}
+                        {safeString(task.title, "—")}
                       </h3>
                       {info.tierName !== "—" && (
                         <p className="text-xs text-gray-400 truncate mt-0.5">

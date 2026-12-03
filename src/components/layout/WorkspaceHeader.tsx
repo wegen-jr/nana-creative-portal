@@ -28,7 +28,7 @@ export default function WorkspaceHeader() {
         .slice(0, 2)
     : "NC";
 
-  const roleBadge = user?.role ? user.role.toUpperCase() : "USER";
+  const roleBadge = user?.role ? user.role.toUpperCase() : "";
 
   return (
     <header className="hidden lg:flex sticky top-0 z-20 h-16 bg-bg-surface border-b border-border-subtle px-6 sm:px-8 items-center justify-between transition-colors shadow-sm">
@@ -63,12 +63,14 @@ export default function WorkspaceHeader() {
 
           <div className="text-left min-w-0">
             <p className="text-xs font-bold text-text-primary leading-tight truncate">
-              {user?.name || "Workspace Creator"}
+              {user?.name || user?.email || "—"}
             </p>
             <div className="flex items-center gap-1.5 mt-0.5">
-              <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-brand-primary text-brand-accent uppercase tracking-wider">
-                {roleBadge}
-              </span>
+              {roleBadge && (
+                <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-brand-primary text-brand-accent uppercase tracking-wider">
+                  {roleBadge}
+                </span>
+              )}
               {user?.email && (
                 <span className="text-[10px] text-gray-400 font-mono truncate max-w-[180px]">
                   {user.email}

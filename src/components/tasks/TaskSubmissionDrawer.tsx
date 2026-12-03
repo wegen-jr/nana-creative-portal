@@ -399,6 +399,17 @@ export default function TaskSubmissionDrawer({
               {assetProfile.departmentName}
               {tierDisplay !== "—" ? ` • ${tierDisplay}` : ""}
             </p>
+            {(assetProfile.departmentCategory ||
+              assetProfile.departmentDescription) && (
+              <p className="text-[10px] text-gray-400 truncate mt-0.5">
+                {[
+                  assetProfile.departmentCategory,
+                  assetProfile.departmentDescription,
+                ]
+                  .filter(Boolean)
+                  .join(" • ")}
+              </p>
+            )}
           </div>
 
           <div className="p-3 rounded-xl bg-bg-app border border-border-subtle">

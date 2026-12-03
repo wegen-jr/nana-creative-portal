@@ -119,18 +119,18 @@ export default function ManagePartnersPage() {
                     className="hover:bg-border-subtle/30 transition-colors"
                   >
                     <td className="py-3 px-4 font-bold text-text-primary">
-                      {safeString(partner.name, "Partner")}
+                      {safeString(partner.name, "—")}
                     </td>
                     <td className="py-3 px-4 font-mono text-xs text-gray-400">
                       {safeString(partner.contactEmail, "—")}
                     </td>
                     <td className="py-3 px-4">
                       <span className="px-2 py-0.5 rounded bg-brand-primary text-brand-accent text-xs font-semibold">
-                        {safeString(partner.tier, "Creator")}
+                        {safeString(partner.tier, "—")}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-xs font-semibold">
-                      {safeString(partner.status, "Pending")}
+                      {safeString(partner.status, "—")}
                     </td>
                   </tr>
                 ))}
@@ -144,17 +144,17 @@ export default function ManagePartnersPage() {
               <div key={partner.id} className="py-4 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <p className="font-bold text-text-primary text-sm truncate">
-                    {safeString(partner.name, "Partner")}
+                    {safeString(partner.name, "—")}
                   </p>
                   <span className="px-2 py-0.5 rounded bg-brand-primary text-brand-accent text-[11px] font-semibold shrink-0">
-                    {safeString(partner.tier, "Creator")}
+                    {safeString(partner.tier, "—")}
                   </span>
                 </div>
                 <p className="text-xs font-mono text-gray-400 truncate">
                   {safeString(partner.contactEmail, "—")}
                 </p>
                 <p className="text-xs font-semibold text-text-primary">
-                  Status: {safeString(partner.status, "Pending")}
+                  Status: {safeString(partner.status, "—")}
                 </p>
               </div>
             ))}

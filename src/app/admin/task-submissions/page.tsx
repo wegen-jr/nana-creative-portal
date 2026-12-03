@@ -47,6 +47,8 @@ import {
   settledValue,
 } from "@/utils/apiHelpers";
 import {
+  getDynamicDeliverableTypeOptions,
+  getDynamicTaskStatusOptions,
   getSubmissionMedia,
   isCleanDisplayName,
   resolveTaskDetails,
@@ -79,7 +81,7 @@ export default function TaskSubmissionsPage() {
   // Filters & Search
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
-  const [typeFilter, setTypeFilter] = useState<"ALL" | "VIDEO" | "FILE">("ALL");
+  const [typeFilter, setTypeFilter] = useState<string>("ALL");
 
   // Review & Details Drawer states
   const [selectedTaskForReview, setSelectedTaskForReview] =
@@ -251,18 +253,22 @@ export default function TaskSubmissionsPage() {
         safeString(item.notes).toLowerCase().includes(q) ||
         videoHref.toLowerCase().includes(q);
 
-      const currentStatus = task?.status || item.status || "SUBMITTED";
+      const currentStatus = safeString(
+        task?.status || item.status,
+        "SUBMITTED"
+      ).toUpperCase();
       const matchesStatus =
         statusFilter === "ALL" || currentStatus === statusFilter;
 
-      const isVideo =
-        item.deliverableType === "VIDEO_LINK" || Boolean(videoHref);
-      const isFile =
-        item.deliverableType === "DOCUMENT_FILE" || Boolean(item.fileUrl);
+      const resolvedType = item.deliverableType
+        ? safeString(item.deliverableType).toUpperCase()
+        : videoHref
+        ? "VIDEO_LINK"
+        : item.fileUrl
+        ? "DOCUMENT_FILE"
+        : "";
       const matchesType =
-        typeFilter === "ALL" ||
-        (typeFilter === "VIDEO" && isVideo) ||
-        (typeFilter === "FILE" && isFile);
+        typeFilter === "ALL" || resolvedType === typeFilter;
 
       return matchesSearch && matchesStatus && matchesType;
     });
@@ -448,35 +454,22 @@ export default function TaskSubmissionsPage() {
               <option value="ALL" className="bg-bg-surface text-text-primary">
                 All Statuses
               </option>
-              <option
-                value="SUBMITTED"
-                className="bg-bg-surface text-text-primary"
-              >
-                Ready for Review
-              </option>
-              <option
-                value="REVISION"
-                className="bg-bg-surface text-text-primary"
-              >
-                In Revision
-              </option>
-              <option
-                value="APPROVED"
-                className="bg-bg-surface text-text-primary"
-              >
-                Approved
-              </option>
-              <option
-                value="PENDING"
-                className="bg-bg-surface text-text-primary"
-              >
-                Pending
-              </option>
+              {getDynamicTaskStatusOptions(
+                submissionsWithTasks.map((s) => s.parentTask?.status || s.status)
+              ).map((opt) => (
+                <option
+                  key={opt.value}
+                  value={opt.value}
+                  className="bg-bg-surface text-text-primary"
+                >
+                  {opt.label}
+                </option>
+              ))}
             </select>
           </div>
 
           {/* Type Filter */}
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs">
+          <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs">
             <button
               type="button"
               onClick={() => setTypeFilter("ALL")}
@@ -488,29 +481,22 @@ export default function TaskSubmissionsPage() {
             >
               All Types
             </button>
-            <button
-              type="button"
-              onClick={() => setTypeFilter("VIDEO")}
-              className={`min-h-[36px] px-3 py-1.5 rounded-lg font-semibold transition-all cursor-pointer ${
-                typeFilter === "VIDEO"
-                  ? "bg-bg-surface text-brand-accent shadow-sm"
-                  : "text-gray-400 hover:text-text-primary"
-              }`}
-            >
-              <span className="sr-only">Link Deliverables</span>
-              Links
-            </button>
-            <button
-              type="button"
-              onClick={() => setTypeFilter("FILE")}
-              className={`min-h-[36px] px-3 py-1.5 rounded-lg font-semibold transition-all cursor-pointer ${
-                typeFilter === "FILE"
-                  ? "bg-bg-surface text-brand-accent shadow-sm"
-                  : "text-gray-400 hover:text-text-primary"
-              }`}
-            >
-              Files &amp; Docs
-            </button>
+            {getDynamicDeliverableTypeOptions(
+              submissionsWithTasks.map((s) => s.deliverableType)
+            ).map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setTypeFilter(opt.value)}
+                className={`min-h-[36px] px-3 py-1.5 rounded-lg font-semibold transition-all cursor-pointer ${
+                  typeFilter === opt.value
+                    ? "bg-bg-surface text-brand-accent shadow-sm"
+                    : "text-gray-400 hover:text-text-primary"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
         </div>
       </div>
@@ -585,7 +571,7 @@ export default function TaskSubmissionsPage() {
                       <td className="py-4 px-6">
                         <div className="min-w-0 max-w-xs space-y-1">
                           <p className="font-bold text-text-primary group-hover:text-brand-accent transition-colors truncate text-sm">
-                            {safeString(parent?.title, "Task Deliverable")}
+                            {safeString(parent?.title, "—")}
                           </p>
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-[11px] text-gray-400 truncate flex items-center gap-1">
@@ -770,7 +756,7 @@ export default function TaskSubmissionsPage() {
                         </span>
                       </div>
                       <h4 className="font-bold text-text-primary text-sm truncate">
-                        {safeString(parent?.title, "Task Deliverable")}
+                        {safeString(parent?.title, "—")}
                       </h4>
                       <p className="text-xs text-gray-400 mt-0.5 truncate">
                         By {submitterName}

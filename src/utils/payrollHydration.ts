@@ -236,7 +236,7 @@ function hydrateTaskItem(
     taskId: safeString(raw.taskId || parentTask?.id),
     title:
       (isCleanDisplayName(rawTitle) ? rawTitle : "") ||
-      safeString(parentTask?.title, "Approved Deliverable"),
+      safeString(parentTask?.title, "—"),
     companyId: companyId || undefined,
     companyName,
     staffId: staffId || undefined,

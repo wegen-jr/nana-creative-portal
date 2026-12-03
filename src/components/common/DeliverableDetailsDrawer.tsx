@@ -415,9 +415,22 @@ export default function DeliverableDetailsDrawer({
                 {tierName !== "—" ? ` • ${tierName}` : ""}
               </span>
             </p>
-            {resolved.assetProfile.departmentCode && (
-              <p className="text-[11px] font-mono text-gray-400">
-                Code: {resolved.assetProfile.departmentCode}
+            {(resolved.assetProfile.departmentCategory ||
+              resolved.assetProfile.departmentCode) && (
+              <p className="text-[11px] font-mono text-gray-400 truncate">
+                {[
+                  resolved.assetProfile.departmentCategory,
+                  resolved.assetProfile.departmentCode
+                    ? `Code: ${resolved.assetProfile.departmentCode}`
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(" • ")}
+              </p>
+            )}
+            {resolved.assetProfile.departmentDescription && (
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 line-clamp-2 pt-0.5">
+                {resolved.assetProfile.departmentDescription}
               </p>
             )}
           </div>

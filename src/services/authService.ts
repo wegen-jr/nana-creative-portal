@@ -182,7 +182,7 @@ export const authService = {
           unwrapped?.user?.name ||
           claims.name ||
           credentials.email.split("@")[0] ||
-          "Workspace User",
+          "",
         email:
           profile?.email ||
           unwrapped?.user?.email ||
@@ -226,7 +226,7 @@ export const authService = {
           loginUser?.name ||
           claims.name ||
           credentials.email.split("@")[0] ||
-          "Workspace User",
+          "",
         email: loginUser?.email || claims.email || credentials.email,
         role: normalizeUserRole(loginUser?.role || claims.role || "USER"),
         createdAt: loginUser?.createdAt || new Date().toISOString(),
@@ -295,7 +295,7 @@ export const authService = {
             profile.name ||
             claims?.name ||
             profile.email?.split("@")[0] ||
-            "Workspace User",
+            "",
           role: normalizeUserRole(profile.role || claims?.role),
         };
         if (typeof window !== "undefined") {
@@ -327,7 +327,7 @@ export const authService = {
         name:
           claims.name ||
           claims.email?.split("@")[0] ||
-          "Workspace User",
+          "",
         email: claims.email || "",
         role: claims.role || "USER",
         createdAt: "",

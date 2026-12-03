@@ -430,7 +430,7 @@ export default function ServicesManagementPage() {
                           </div>
                           <div className="min-w-0">
                             <p className="font-bold text-text-primary group-hover:text-brand-accent transition-colors truncate text-sm">
-                              {safeString(service.name, "Service Department")}
+                              {safeString(service.name, "—")}
                             </p>
                             <p className="text-gray-400 text-[11px] truncate">
                               {tiersList.length}{" "}
@@ -444,7 +444,7 @@ export default function ServicesManagementPage() {
                       <td className="py-4 px-6 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono font-bold bg-bg-app border border-border-subtle text-text-primary uppercase">
                           <Tag className="w-3 h-3 text-brand-accent" />
-                          {safeString(service.code, "SERVICE")}
+                          {safeString(service.code, "—")}
                         </span>
                       </td>
 
@@ -463,7 +463,7 @@ export default function ServicesManagementPage() {
                                   resolveTierRateEtb(t)
                                 )})`}
                               >
-                                {safeString(t.name, "Tier")}
+                                {safeString(t.name, "—")}
                               </span>
                             ))
                           )}
@@ -574,10 +574,10 @@ export default function ServicesManagementPage() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-bold text-text-primary text-sm truncate">
-                        {safeString(service.name, "Service Department")}
+                        {safeString(service.name, "—")}
                       </p>
                       <span className="inline-block mt-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-bg-app border border-border-subtle text-text-primary">
-                        {safeString(service.code, "SERVICE")}
+                        {safeString(service.code, "—")}
                       </span>
                     </div>
 

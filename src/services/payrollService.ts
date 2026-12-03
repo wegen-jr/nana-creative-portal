@@ -26,7 +26,7 @@ function normalizeTaskItem(
   return {
     ...item,
     taskId: item.taskId || "",
-    title: item.title || "Approved Deliverable",
+    title: item.title || "",
     companyId: item.companyId,
     companyName: item.companyName,
     staffId: item.staffId,
@@ -52,7 +52,7 @@ function normalizePayrollCycle(raw: Partial<PayrollCycle>): PayrollCycle {
   );
   return {
     id: raw.id || "",
-    periodLabel: raw.periodLabel || "Payroll Cycle",
+    periodLabel: raw.periodLabel || "",
     etbRate: 1,
     totalUsd: directTotal,
     totalEtb: directTotal,

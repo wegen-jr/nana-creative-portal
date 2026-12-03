@@ -52,7 +52,9 @@ export default function WorkspaceOverviewPage() {
   } = useWorkspace();
 
   const firstName =
-    safeString(user?.name).trim().split(" ").filter(Boolean)[0] || "Creator";
+    safeString(user?.name).trim().split(" ").filter(Boolean)[0] ||
+    safeString(user?.email).trim().split("@")[0] ||
+    "";
 
   // Prioritize active tasks needing action: Revision -> Pending -> Submitted
   const activeTasks = [...tasks]
@@ -99,11 +101,11 @@ export default function WorkspaceOverviewPage() {
           <div className="flex items-center gap-2 mb-1.5">
             <span className="w-2 h-2 rounded-full bg-brand-accent animate-pulse" />
             <span className="text-[11px] font-bold tracking-widest uppercase text-brand-primary dark:text-brand-accent font-mono">
-              Creator Workspace
+              Workspace Overview
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-text-primary tracking-tight">
-            Welcome back, {firstName}
+            {firstName ? `Welcome back, ${firstName}` : "Welcome back"}
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-xl">
             Track your assigned creative tasks, deliver final edits or documents, respond to revision requests, and monitor approved payouts.
@@ -398,7 +400,7 @@ export default function WorkspaceOverviewPage() {
                         </div>
 
                         <h3 className="font-bold text-text-primary text-sm sm:text-base truncate">
-                          {safeString(task.title, "Assigned Task")}
+                          {safeString(task.title, "—")}
                         </h3>
 
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
@@ -578,7 +580,7 @@ export default function WorkspaceOverviewPage() {
                           )}
                         </div>
                         <p className="font-bold text-text-primary text-xs sm:text-sm truncate mt-0.5">
-                          {safeString(parent?.title, "Deliverable Submission")}
+                          {safeString(parent?.title, "—")}
                         </p>
                       </div>
 

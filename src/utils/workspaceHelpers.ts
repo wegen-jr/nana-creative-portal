@@ -2,8 +2,11 @@ import {
   Company,
   ServiceDepartment,
   ServiceTier,
+  SUBMISSION_DELIVERABLE_TYPES,
   Task,
+  TASK_STATUS_VALUES,
   TaskSubmission,
+  USER_ROLE_VALUES,
   UserResponseDto,
 } from "@/types/api.types";
 import {
@@ -60,6 +63,13 @@ const LEGACY_PLACEHOLDERS = new Set([
   "standard deliverable",
   "client",
   "creator",
+  "system administrator",
+  "admin user",
+  "workspace user",
+  "workspace creator",
+  "workspace member",
+  "team member",
+  "approved deliverable",
 ]);
 
 export function looksLikeInternalId(value?: string | null): boolean {
@@ -308,6 +318,15 @@ export function resolveTaskDetails(
   };
 }
 
+export function formatEnumLabel(rawValue?: string | null): string {
+  const cleaned = safeString(rawValue).trim();
+  if (!cleaned) return "—";
+  return cleaned
+    .replace(/[_-]+/g, " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
 export function getTaskStatusMeta(status?: string | null): TaskStatusMeta {
   const normalized = safeString(status, "PENDING").toUpperCase();
   switch (normalized) {
@@ -335,7 +354,7 @@ export function getTaskStatusMeta(status?: string | null): TaskStatusMeta {
           "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25",
         dotClass: "bg-amber-500",
       };
-    default:
+    case "PENDING":
       return {
         label: "In Progress",
         submissionLabel: "In Progress",
@@ -343,7 +362,64 @@ export function getTaskStatusMeta(status?: string | null): TaskStatusMeta {
           "bg-bg-app border border-border-subtle text-gray-600 dark:text-gray-300",
         dotClass: "bg-gray-400",
       };
+    default: {
+      const dynamicLabel = formatEnumLabel(normalized);
+      return {
+        label: dynamicLabel,
+        submissionLabel: dynamicLabel,
+        pillClass:
+          "bg-bg-app border border-border-subtle text-gray-600 dark:text-gray-300",
+        dotClass: "bg-gray-400",
+      };
+    }
   }
+}
+
+export function getDynamicTaskStatusOptions(
+  observedStatuses: Array<string | null | undefined> = []
+): Array<{ value: string; label: string }> {
+  const values = new Set<string>(TASK_STATUS_VALUES);
+  observedStatuses.forEach((status) => {
+    const normalized = safeString(status).trim().toUpperCase();
+    if (normalized) values.add(normalized);
+  });
+  return Array.from(values).map((value) => ({
+    value,
+    label: getTaskStatusMeta(value).label,
+  }));
+}
+
+export function getDynamicUserRoleOptions(
+  observedRoles: Array<string | null | undefined> = []
+): Array<{ value: string; label: string }> {
+  const values = new Set<string>(USER_ROLE_VALUES);
+  observedRoles.forEach((role) => {
+    const normalized = safeString(role).trim().toUpperCase();
+    if (normalized) values.add(normalized);
+  });
+  return Array.from(values).map((value) => ({
+    value,
+    label: formatEnumLabel(value),
+  }));
+}
+
+export function getDynamicDeliverableTypeOptions(
+  observedTypes: Array<string | null | undefined> = []
+): Array<{ value: string; label: string }> {
+  const values = new Set<string>(SUBMISSION_DELIVERABLE_TYPES);
+  observedTypes.forEach((type) => {
+    const normalized = safeString(type).trim().toUpperCase();
+    if (normalized) values.add(normalized);
+  });
+  return Array.from(values).map((value) => ({
+    value,
+    label:
+      value === "VIDEO_LINK"
+        ? "Deliverable Links"
+        : value === "DOCUMENT_FILE"
+        ? "Files & Documents"
+        : formatEnumLabel(value),
+  }));
 }
 
 export function sortSubmissionsNewestFirst(

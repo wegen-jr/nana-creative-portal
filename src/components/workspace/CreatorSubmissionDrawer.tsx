@@ -121,6 +121,11 @@ export default function CreatorSubmissionDrawer() {
 
   const defaultModeForTask =
     resolved?.assetProfile.defaultDeliverableMode || "VIDEO_LINK";
+  const defaultModeRef = useRef(defaultModeForTask);
+
+  useEffect(() => {
+    defaultModeRef.current = defaultModeForTask;
+  }, [defaultModeForTask]);
 
   // Initialize drawer state only when drawer opens or target task changes
   useEffect(() => {
@@ -143,7 +148,7 @@ export default function CreatorSubmissionDrawer() {
         setShowForm(true);
       }
 
-      setDeliverableMode(defaultModeForTask);
+      setDeliverableMode(defaultModeRef.current);
       setVideoUrl("");
       setFileUrl("");
       setOriginalName("");
@@ -155,12 +160,7 @@ export default function CreatorSubmissionDrawer() {
     return () => {
       cancelled = true;
     };
-  }, [
-    isSubmitDrawerOpen,
-    selectedDrawerTask,
-    focusSubmissionForm,
-    defaultModeForTask,
-  ]);
+  }, [isSubmitDrawerOpen, selectedDrawerTask, focusSubmissionForm]);
 
   const loadTaskSubmissions = useCallback(async (taskId: string) => {
     if (!taskId) {
@@ -422,7 +422,7 @@ export default function CreatorSubmissionDrawer() {
                       value={t.id}
                       className="bg-bg-surface text-text-primary"
                     >
-                      {safeString(t.title, "Assigned Task")} — {info.companyName}
+                      {safeString(t.title, t.id)} — {info.companyName}
                       {tag}
                     </option>
                   );
@@ -446,12 +446,14 @@ export default function CreatorSubmissionDrawer() {
                   <span>{statusMeta.label}</span>
                 </span>
 
-                <span
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${resolved.assetProfile.badgeClass}`}
-                >
-                  <Layers className="w-3 h-3" />
-                  <span>{resolved.assetProfile.departmentName}</span>
-                </span>
+                {resolved.assetProfile.hasDepartment && (
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${resolved.assetProfile.badgeClass}`}
+                  >
+                    <Layers className="w-3 h-3" />
+                    <span>{resolved.assetProfile.departmentName}</span>
+                  </span>
+                )}
 
                 {activeTask.isUrgent && (
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-500/10 text-red-500 border border-red-500/25 animate-pulse">
@@ -510,6 +512,17 @@ export default function CreatorSubmissionDrawer() {
                   {resolved.assetProfile.departmentName}
                   {resolved.tierName !== "—" ? ` • ${resolved.tierName}` : ""}
                 </p>
+                {(resolved.assetProfile.departmentCategory ||
+                  resolved.assetProfile.departmentDescription) && (
+                  <p className="text-[10px] text-gray-400 truncate mt-0.5">
+                    {[
+                      resolved.assetProfile.departmentCategory,
+                      resolved.assetProfile.departmentDescription,
+                    ]
+                      .filter(Boolean)
+                      .join(" • ")}
+                  </p>
+                )}
               </div>
 
               <div className="p-3.5 rounded-xl bg-bg-app border border-border-subtle">

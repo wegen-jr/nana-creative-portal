@@ -24,6 +24,7 @@ import {
   safeDate,
   safeString,
 } from "@/utils/apiHelpers";
+import { getDynamicUserRoleOptions } from "@/utils/workspaceHelpers";
 
 export default function UserManagementPage() {
   const toast = useToast();
@@ -32,7 +33,7 @@ export default function UserManagementPage() {
   const [users, setUsers] = useState<UserResponseDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
-  const [roleFilter, setRoleFilter] = useState<"ALL" | "ADMIN" | "USER">("ALL");
+  const [roleFilter, setRoleFilter] = useState<string>("ALL");
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -104,7 +105,7 @@ export default function UserManagementPage() {
     try {
       await userService.deleteUser(userToDelete.id);
       toast.success(
-        `User "${safeString(userToDelete.name, "Account")}" removed successfully`
+        `User "${safeString(userToDelete.name, userToDelete.email || "—")}" removed successfully`
       );
       setUserToDelete(null);
       void fetchUsers(false);
@@ -114,6 +115,11 @@ export default function UserManagementPage() {
       setIsDeleting(false);
     }
   };
+
+  const roleOptions = useMemo(
+    () => getDynamicUserRoleOptions(users.map((u) => u?.role)),
+    [users]
+  );
 
   const filteredUsers = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -126,9 +132,7 @@ export default function UserManagementPage() {
 
       const normalizedRole = safeString(u.role).toUpperCase();
       const matchesRole =
-        roleFilter === "ALL" ||
-        (roleFilter === "ADMIN" && normalizedRole === "ADMIN") ||
-        (roleFilter === "USER" && normalizedRole !== "ADMIN");
+        roleFilter === "ALL" || normalizedRole === roleFilter;
 
       return matchesSearch && matchesRole;
     });
@@ -277,7 +281,7 @@ export default function UserManagementPage() {
         </div>
 
         <div className="flex items-center gap-3 self-start sm:self-auto">
-          <div className="flex items-center gap-1.5 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-bg-app border border-border-subtle text-xs">
             <Filter className="w-3.5 h-3.5 text-gray-400 ml-2" />
             <button
               type="button"
@@ -290,28 +294,20 @@ export default function UserManagementPage() {
             >
               All
             </button>
-            <button
-              type="button"
-              onClick={() => setRoleFilter("ADMIN")}
-              className={`min-h-[36px] px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
-                roleFilter === "ADMIN"
-                  ? "bg-bg-surface text-brand-accent shadow-sm"
-                  : "text-gray-400 hover:text-text-primary"
-              }`}
-            >
-              Admins
-            </button>
-            <button
-              type="button"
-              onClick={() => setRoleFilter("USER")}
-              className={`min-h-[36px] px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
-                roleFilter === "USER"
-                  ? "bg-bg-surface text-brand-accent shadow-sm"
-                  : "text-gray-400 hover:text-text-primary"
-              }`}
-            >
-              Users
-            </button>
+            {roleOptions.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setRoleFilter(opt.value)}
+                className={`min-h-[36px] px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
+                  roleFilter === opt.value
+                    ? "bg-bg-surface text-brand-accent shadow-sm"
+                    : "text-gray-400 hover:text-text-primary"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
         </div>
       </div>
@@ -366,7 +362,7 @@ export default function UserManagementPage() {
                 </tr>
               ) : (
                 filteredUsers.map((user) => {
-                  const displayName = safeString(user.name, "Team Member");
+                  const displayName = safeString(user.name, user.email || "—");
                   const isAdmin =
                     safeString(user.role).toUpperCase() === "ADMIN";
                   const initials =
@@ -470,7 +466,7 @@ export default function UserManagementPage() {
             </div>
           ) : (
             filteredUsers.map((user) => {
-              const displayName = safeString(user.name, "Team Member");
+              const displayName = safeString(user.name, user.email || "—");
               const isAdmin = safeString(user.role).toUpperCase() === "ADMIN";
               const initials =
                 displayName

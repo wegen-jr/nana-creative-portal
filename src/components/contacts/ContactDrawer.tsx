@@ -46,11 +46,11 @@ export default function ContactDrawer({
 
   if (!contact) return null;
 
-  const contactName = safeString(contact.name, "Client Inquiry");
-  const contactCompany = safeString(contact.companyName, "Independent Client");
+  const contactName = safeString(contact.name, "—");
+  const contactCompany = safeString(contact.companyName, "—");
   const contactPhone = safeString(contact.phone, "—");
-  const contactServiceLabel = safeString(contact.service, "General Inquiry");
-  const contactMessage = safeString(contact.message, "No additional details provided.");
+  const contactServiceLabel = safeString(contact.service, "—");
+  const contactMessage = safeString(contact.message, "—");
 
   // Extract email if present on contact or inside message text
   const directEmail = contact.email;

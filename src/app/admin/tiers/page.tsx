@@ -437,10 +437,10 @@ export default function TiersManagementPage() {
                         </div>
                         <div className="min-w-0">
                           <p className="font-bold text-text-primary group-hover:text-brand-accent transition-colors truncate text-sm">
-                            {safeString(tier.name, "Deliverable Tier")}
+                            {safeString(tier.name, "—")}
                           </p>
                           <p className="text-[11px] text-gray-400 truncate">
-                            {safeString(tier.serviceName, "Standard Tier")}
+                            {safeString(tier.serviceName, "—")}
                           </p>
                         </div>
                       </div>
@@ -458,9 +458,7 @@ export default function TiersManagementPage() {
                           )}
                         </span>
                       ) : (
-                        <span className="text-gray-400 text-xs italic">
-                          Unassigned
-                        </span>
+                        <span className="text-gray-400 text-xs">—</span>
                       )}
                     </td>
 
@@ -549,10 +547,10 @@ export default function TiersManagementPage() {
                     </div>
                     <div className="min-w-0">
                       <p className="font-bold text-text-primary text-sm truncate">
-                        {safeString(tier.name, "Deliverable Tier")}
+                        {safeString(tier.name, "—")}
                       </p>
                       <p className="text-[11px] text-gray-400 truncate">
-                        {safeString(tier.serviceName, "Unassigned")}
+                        {safeString(tier.serviceName, "—")}
                       </p>
                     </div>
                   </div>

@@ -56,12 +56,14 @@ export default function AdminHeader() {
 
           <div className="text-left hidden sm:block min-w-0">
             <p className="text-xs font-bold text-text-primary leading-tight truncate">
-              {user?.name || "Workspace Member"}
+              {user?.name || user?.email || "—"}
             </p>
             <div className="flex items-center gap-1.5 mt-0.5">
-              <span className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-brand-primary text-brand-accent uppercase tracking-wider">
-                {user?.role ? user.role.toUpperCase() : "STAFF"}
-              </span>
+              {user?.role && (
+                <span className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-brand-primary text-brand-accent uppercase tracking-wider">
+                  {user.role.toUpperCase()}
+                </span>
+              )}
               {user?.email && (
                 <span className="text-[10px] text-gray-400 font-mono truncate max-w-[160px]">
                   {user.email}

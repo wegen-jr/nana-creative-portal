@@ -424,15 +424,17 @@ export default function CompaniesManagementPage() {
                 </tr>
               ) : (
                 filteredCompanies.map((company) => {
-                  const name = safeString(company.companyName, "Client Company");
+                  const name = safeString(company.companyName, "—");
                   const monogram =
-                    name
-                      .split(" ")
-                      .filter(Boolean)
-                      .map((n) => n[0])
-                      .join("")
-                      .toUpperCase()
-                      .slice(0, 2) || "CO";
+                    name !== "—"
+                      ? name
+                          .split(" ")
+                          .filter(Boolean)
+                          .map((n) => n[0])
+                          .join("")
+                          .toUpperCase()
+                          .slice(0, 2)
+                      : "—";
 
                   const docIsImage = isImageUrl(company.documentUrl);
 
@@ -462,9 +464,7 @@ export default function CompaniesManagementPage() {
                               {name}
                             </p>
                             <p className="text-[11px] text-gray-400 truncate">
-                              {company.isArchived
-                                ? "Archived Client"
-                                : "Active Client Account"}
+                              {company.isArchived ? "Archived" : "Active"}
                             </p>
                           </div>
                         </div>
@@ -475,7 +475,7 @@ export default function CompaniesManagementPage() {
                           <div className="flex items-center gap-1.5 font-medium text-text-primary">
                             <User className="w-3.5 h-3.5 text-gray-400" />
                             <span>
-                              {safeString(company.managerName, "Unassigned")}
+                              {safeString(company.managerName, "—")}
                             </span>
                           </div>
                           {company.managerPhone && (
@@ -586,15 +586,17 @@ export default function CompaniesManagementPage() {
             </div>
           ) : (
             filteredCompanies.map((company) => {
-              const name = safeString(company.companyName, "Client Company");
+              const name = safeString(company.companyName, "—");
               const monogram =
-                name
-                  .split(" ")
-                  .filter(Boolean)
-                  .map((n) => n[0])
-                  .join("")
-                  .toUpperCase()
-                  .slice(0, 2) || "CO";
+                name !== "—"
+                  ? name
+                      .split(" ")
+                      .filter(Boolean)
+                      .map((n) => n[0])
+                      .join("")
+                      .toUpperCase()
+                      .slice(0, 2)
+                  : "—";
 
               const docIsImage = isImageUrl(company.documentUrl);
 
@@ -623,7 +625,7 @@ export default function CompaniesManagementPage() {
                         <p className="text-xs text-gray-400 flex items-center gap-1 mt-0.5 truncate">
                           <User className="w-3 h-3 shrink-0" />
                           <span className="truncate">
-                            {safeString(company.managerName, "Unassigned")}
+                            {safeString(company.managerName, "—")}
                           </span>
                         </p>
                       </div>

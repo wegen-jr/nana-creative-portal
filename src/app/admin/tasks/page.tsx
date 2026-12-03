@@ -48,7 +48,10 @@ import {
   safeString,
   settledValue,
 } from "@/utils/apiHelpers";
-import { resolveTaskDetails } from "@/utils/workspaceHelpers";
+import {
+  getDynamicTaskStatusOptions,
+  resolveTaskDetails,
+} from "@/utils/workspaceHelpers";
 
 export default function TasksManagementPage() {
   const toast = useToast();
@@ -445,30 +448,17 @@ export default function TasksManagementPage() {
               <option value="ALL" className="bg-bg-surface text-text-primary">
                 All Statuses
               </option>
-              <option
-                value="PENDING"
-                className="bg-bg-surface text-text-primary"
-              >
-                Pending
-              </option>
-              <option
-                value="SUBMITTED"
-                className="bg-bg-surface text-text-primary"
-              >
-                Ready for Review
-              </option>
-              <option
-                value="REVISION"
-                className="bg-bg-surface text-text-primary"
-              >
-                In Revision
-              </option>
-              <option
-                value="APPROVED"
-                className="bg-bg-surface text-text-primary"
-              >
-                Approved (Locked)
-              </option>
+              {getDynamicTaskStatusOptions(tasks.map((t) => t?.status)).map(
+                (opt) => (
+                  <option
+                    key={opt.value}
+                    value={opt.value}
+                    className="bg-bg-surface text-text-primary"
+                  >
+                    {opt.label}
+                  </option>
+                )
+              )}
             </select>
           </div>
 
@@ -489,7 +479,7 @@ export default function TasksManagementPage() {
                   value={c.id}
                   className="bg-bg-surface text-text-primary"
                 >
-                  {safeString(c.companyName, "Client")}
+                  {safeString(c.companyName, c.id)}
                 </option>
               ))}
             </select>
@@ -512,7 +502,7 @@ export default function TasksManagementPage() {
                   value={u.id}
                   className="bg-bg-surface text-text-primary"
                 >
-                  {safeString(u.name, u.email || "Team Member")}
+                  {safeString(u.name || u.email, u.id)}
                 </option>
               ))}
             </select>
@@ -626,7 +616,7 @@ export default function TasksManagementPage() {
 
                           <div className="min-w-0 max-w-xs space-y-1">
                             <p className="font-bold text-text-primary group-hover:text-brand-accent transition-colors truncate text-sm">
-                              {safeString(task.title, "Untitled Task")}
+                              {safeString(task.title, "—")}
                             </p>
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span
@@ -818,7 +808,7 @@ export default function TasksManagementPage() {
                         </span>
                       </div>
                       <h3 className="font-bold text-text-primary text-base truncate">
-                        {safeString(task.title, "Untitled Task")}
+                        {safeString(task.title, "—")}
                       </h3>
                       <p className="text-xs text-gray-400 flex items-center gap-1 mt-0.5">
                         <User className="w-3 h-3 shrink-0" />

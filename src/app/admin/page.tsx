@@ -12,8 +12,6 @@ import {
   Inbox,
   ArrowRight,
   Wallet,
-  RotateCcw,
-  CheckCircle2,
   ChevronRight,
   User,
   AlertCircle,
@@ -44,7 +42,10 @@ import {
   safeString,
   settledValue,
 } from "@/utils/apiHelpers";
-import { resolveTaskDetails } from "@/utils/workspaceHelpers";
+import {
+  getTaskStatusMeta,
+  resolveTaskDetails,
+} from "@/utils/workspaceHelpers";
 import { hydratePayrollData } from "@/utils/payrollHydration";
 
 export default function AdminOverviewPage() {
@@ -472,7 +473,7 @@ export default function AdminOverviewPage() {
             ) : (
               tasks.slice(0, 6).map((task) => {
                 const resolved = resolveNames(task);
-                const status = task.status || "PENDING";
+                const statusMeta = getTaskStatusMeta(task.status);
 
                 return (
                   <div
@@ -499,7 +500,7 @@ export default function AdminOverviewPage() {
                         </div>
 
                         <h3 className="text-sm font-bold text-text-primary group-hover:text-brand-accent transition-colors truncate">
-                          {task.title || "Untitled Task"}
+                          {safeString(task.title, "—")}
                         </h3>
 
                         <p className="text-xs text-gray-400 flex items-center gap-1 mt-0.5">
@@ -516,29 +517,14 @@ export default function AdminOverviewPage() {
                         </span>
                       </div>
 
-                      {status === "APPROVED" && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#0B3B24] text-[#8CC63F]">
-                          <CheckCircle2 className="w-3 h-3" />
-                          APPROVED
-                        </span>
-                      )}
-                      {status === "SUBMITTED" && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-blue-500/10 text-blue-500 border border-blue-500/20">
-                          <Clock className="w-3 h-3" />
-                          SUBMITTED
-                        </span>
-                      )}
-                      {status === "REVISION" && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-500 border border-amber-500/20">
-                          <RotateCcw className="w-3 h-3" />
-                          REVISION
-                        </span>
-                      )}
-                      {status === "PENDING" && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-bg-app border border-border-subtle text-gray-500">
-                          PENDING
-                        </span>
-                      )}
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold ${statusMeta.pillClass}`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`}
+                        />
+                        <span>{statusMeta.label}</span>
+                      </span>
 
                       <ChevronRight className="w-4 h-4 text-gray-400 group-hover:text-text-primary transition-transform group-hover:translate-x-0.5" />
                     </div>
@@ -598,11 +584,13 @@ export default function AdminOverviewPage() {
                 </div>
               </div>
 
-              {hydratedPayroll.message && (
-                <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed italic px-1">
-                  &ldquo;{hydratedPayroll.message}&rdquo;
-                </p>
-              )}
+              {hydratedPayroll.message &&
+                !/\bUSD\b/i.test(hydratedPayroll.message) &&
+                !/1\s*USD/i.test(hydratedPayroll.message) && (
+                  <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed italic px-1">
+                    &ldquo;{hydratedPayroll.message}&rdquo;
+                  </p>
+                )}
             </div>
           </div>
 
@@ -646,7 +634,7 @@ export default function AdminOverviewPage() {
                   <div key={c.id} className="py-3 space-y-1">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-text-primary truncate">
-                        {safeString(c.name, "Client Inquiry")}
+                        {safeString(c.name, "—")}
                       </span>
                       <span className="text-[10px] font-mono text-gray-400 shrink-0">
                         {safeDate(c.createdAt)}
@@ -654,8 +642,8 @@ export default function AdminOverviewPage() {
                     </div>
 
                     <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
-                      {safeString(c.companyName, "Individual")} •{" "}
-                      {safeString(c.service, "Inquiry")}
+                      {safeString(c.companyName, "—")} •{" "}
+                      {safeString(c.service, "—")}
                     </p>
                   </div>
                 ))
