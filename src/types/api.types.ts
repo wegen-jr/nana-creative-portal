@@ -7,7 +7,7 @@
 // 1. AUTHENTICATION & USER PROFILE PAYLOADS
 // ==========================================
 
-export type UserRole = "admin" | "user" | "ADMIN" | "USER";
+export type UserRole = "admin" | "user" | "ADMIN" | "USER" | (string & {});
 
 export interface LoginDto {
   email: string;

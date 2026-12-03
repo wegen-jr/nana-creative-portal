@@ -14,14 +14,39 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
+import { authService, isAdminRole } from "@/services/authService";
+import { UserResponseDto } from "@/types/api.types";
 
 const CinematicCanvas = dynamic(() => import("./CinematicCanvas"), {
   ssr: false,
 });
 
+function getSafeRedirectTarget(
+  user: UserResponseDto | null | undefined,
+  requestedRedirect: string | null
+): string {
+  const admin = isAdminRole(user?.role);
+  const safeRequested =
+    requestedRedirect &&
+    requestedRedirect.startsWith("/") &&
+    !requestedRedirect.startsWith("//")
+      ? requestedRedirect
+      : null;
+
+  if (admin) {
+    return safeRequested && safeRequested.startsWith("/admin")
+      ? safeRequested
+      : "/admin";
+  }
+
+  return safeRequested && safeRequested.startsWith("/workspace")
+    ? safeRequested
+    : "/workspace";
+}
+
 export default function LuxuryLogin() {
   const router = useRouter();
-  const { login, mounted, loading, isAuthenticated } = useAuth();
+  const { login, user, mounted, loading, isAuthenticated } = useAuth();
   const toast = useToast();
 
   const [email, setEmail] = useState("");
@@ -29,7 +54,7 @@ export default function LuxuryLogin() {
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
-  const [redirectTarget, setRedirectTarget] = useState<string>("/admin");
+  const [requestedRedirect, setRequestedRedirect] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -41,26 +66,22 @@ export default function LuxuryLogin() {
       const reason = params.get("reason");
       const nextPath = params.get("redirect");
 
-      if (nextPath && nextPath.startsWith("/admin")) {
-        setRedirectTarget(nextPath);
-      }
+      setRequestedRedirect(nextPath);
 
       if (reason === "session_expired") {
         setSessionNotice("Your session has expired. Please sign in again.");
         return;
       }
 
-      if (mounted && !loading && isAuthenticated) {
-        router.replace(
-          nextPath && nextPath.startsWith("/admin") ? nextPath : "/admin"
-        );
+      if (mounted && !loading && isAuthenticated && user) {
+        router.replace(getSafeRedirectTarget(user, nextPath));
       }
     });
 
     return () => {
       cancelled = true;
     };
-  }, [mounted, loading, isAuthenticated, router]);
+  }, [mounted, loading, isAuthenticated, user, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,9 +90,11 @@ export default function LuxuryLogin() {
     setIsSubmitting(true);
 
     try {
-      await login({ email: email.trim(), password });
+      const authResult = await login({ email: email.trim(), password });
+      const activeUser = authResult.user ?? authService.getStoredUser();
+      const target = getSafeRedirectTarget(activeUser, requestedRedirect);
       toast.success("Welcome back to Nana Creative");
-      router.replace(redirectTarget);
+      router.replace(target);
     } catch (err: unknown) {
       const errString =
         err instanceof Error && err.message
@@ -115,7 +138,7 @@ export default function LuxuryLogin() {
               NANA CREATIVE
             </span>
             <span className="block text-[10px] font-bold text-[#8CC63F] tracking-widest uppercase font-mono">
-              Internal Admin
+              Internal Portal
             </span>
           </div>
         </div>

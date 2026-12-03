@@ -1,0 +1,310 @@
+import {
+  Company,
+  ServiceDepartment,
+  ServiceTier,
+  Task,
+  TaskSubmission,
+} from "@/types/api.types";
+import { safeDate, safeNumber, safeString } from "@/utils/apiHelpers";
+
+export interface ResolvedTaskDetails {
+  companyName: string;
+  serviceName: string;
+  tierName: string;
+  rateUsd: number;
+  deadlineDisplay: string;
+  postingDisplay: string;
+  isOverdue: boolean;
+  metadataEntries: Array<{ label: string; value: string }>;
+}
+
+export interface SubmissionWithTask extends TaskSubmission {
+  parentTask?: Task;
+  isLatestForTask?: boolean;
+}
+
+export interface TaskStatusMeta {
+  label: string;
+  submissionLabel: string;
+  pillClass: string;
+  dotClass: string;
+}
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function looksLikeInternalId(value?: string | null): boolean {
+  if (!value) return false;
+  const trimmed = value.trim();
+  return UUID_REGEX.test(trimmed) || /^c[a-z0-9]{20,}$/i.test(trimmed);
+}
+
+export function sanitizeHttpUrl(raw?: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function deriveFilenameFromUrl(
+  rawUrl: string,
+  fallback = "deliverable-document"
+): string {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const segments = parsed.pathname.split("/").filter(Boolean);
+    const last = segments[segments.length - 1];
+    if (last) {
+      const decoded = decodeURIComponent(last).trim();
+      if (decoded && decoded.length <= 120) {
+        return decoded;
+      }
+    }
+  } catch {
+    // ignore invalid URL
+  }
+  return fallback;
+}
+
+export function detectMediaKind(
+  urlOrName?: string | null
+): "video" | "pdf" | "image" | "doc" | "link" {
+  const lower = safeString(urlOrName).toLowerCase();
+  if (
+    lower.includes("youtu.be") ||
+    lower.includes("youtube.com") ||
+    lower.includes("vimeo.com") ||
+    lower.includes("loom.com") ||
+    lower.includes("frame.io") ||
+    /\.(mp4|mov|webm|mkv)(\?|$|#)/.test(lower)
+  ) {
+    return "video";
+  }
+  if (/\.pdf(\?|$|#)/.test(lower)) return "pdf";
+  if (/\.(png|jpe?g|webp|gif|svg|avif)(\?|$|#)/.test(lower)) return "image";
+  if (/\.(docx?|xlsx?|pptx?|csv|txt|zip)(\?|$|#)/.test(lower)) return "doc";
+  return "link";
+}
+
+function formatMetadataLabel(rawKey: string): string {
+  return rawKey
+    .replace(/([A-Z])/g, " $1")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function parseDeadlineDate(task: Task): Date | null {
+  if (task.deadline) {
+    const parsed = new Date(task.deadline);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed;
+    }
+  }
+  if (task.postingDate) {
+    const datePart = String(task.postingDate).slice(0, 10);
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(datePart);
+    if (match) {
+      const year = Number(match[1]);
+      const month = Number(match[2]) - 1;
+      const day = Number(match[3]);
+      // Creator deadline is 1 day prior to postingDate
+      return new Date(year, month, day - 1, 23, 59, 59);
+    }
+    const parsedPost = new Date(task.postingDate);
+    if (!Number.isNaN(parsedPost.getTime())) {
+      parsedPost.setDate(parsedPost.getDate() - 1);
+      return parsedPost;
+    }
+  }
+  return null;
+}
+
+export function resolveTaskDetails(
+  task: Task,
+  companiesMap: Record<string, Company> = {},
+  servicesMap: Record<string, ServiceDepartment> = {},
+  tiersMap: Record<string, ServiceTier> = {}
+): ResolvedTaskDetails {
+  const company =
+    task.company || (task.companyId ? companiesMap[task.companyId] : undefined);
+  const service =
+    task.service || (task.serviceId ? servicesMap[task.serviceId] : undefined);
+  const tier =
+    task.tier || (task.tierId ? tiersMap[task.tierId] : undefined);
+
+  const rawCompanyName = safeString(company?.companyName).trim();
+  const rawServiceName = safeString(service?.name).trim();
+  const rawTierName = safeString(tier?.name).trim();
+
+  const companyName =
+    rawCompanyName && !looksLikeInternalId(rawCompanyName)
+      ? rawCompanyName
+      : "Client Account";
+  const serviceName =
+    rawServiceName && !looksLikeInternalId(rawServiceName)
+      ? rawServiceName
+      : "Creative Service";
+  const tierName =
+    rawTierName && !looksLikeInternalId(rawTierName)
+      ? rawTierName
+      : "Standard Deliverable";
+
+  const rateUsd = safeNumber(
+    task.rateLockedUsd ?? task.defaultRateUsd ?? tier?.defaultRateUsd,
+    0
+  );
+
+  const deadlineDate = parseDeadlineDate(task);
+  const deadlineDisplay = deadlineDate
+    ? deadlineDate.toLocaleDateString(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      })
+    : task.postingDate
+    ? safeDate(task.postingDate)
+    : "—";
+
+  const postingDateFormatted = task.postingDate ? safeDate(task.postingDate) : "—";
+  const postingDisplay =
+    postingDateFormatted !== "—" && task.postingTime
+      ? `${postingDateFormatted} • ${task.postingTime}`
+      : postingDateFormatted;
+
+  const isOverdue = Boolean(
+    deadlineDate &&
+      task.status !== "APPROVED" &&
+      task.status !== "SUBMITTED" &&
+      deadlineDate.getTime() < Date.now()
+  );
+
+  const metadataEntries: Array<{ label: string; value: string }> = [];
+  if (task.metadata && typeof task.metadata === "object") {
+    for (const [key, val] of Object.entries(task.metadata)) {
+      if (val === null || val === undefined || val === "") continue;
+      if (typeof val === "object") continue;
+      const strVal = String(val).trim();
+      if (!strVal || looksLikeInternalId(strVal)) continue;
+      const formattedKey = formatMetadataLabel(key);
+      if (key.toLowerCase().includes("sec") && /^\d+$/.test(strVal)) {
+        metadataEntries.push({
+          label: formattedKey.replace(/\s*Sec$/i, ""),
+          value: `${strVal}s`,
+        });
+      } else {
+        metadataEntries.push({ label: formattedKey, value: strVal });
+      }
+    }
+  }
+
+  return {
+    companyName,
+    serviceName,
+    tierName,
+    rateUsd,
+    deadlineDisplay,
+    postingDisplay,
+    isOverdue,
+    metadataEntries,
+  };
+}
+
+export function getTaskStatusMeta(status?: string | null): TaskStatusMeta {
+  const normalized = safeString(status, "PENDING").toUpperCase();
+  switch (normalized) {
+    case "APPROVED":
+      return {
+        label: "Approved",
+        submissionLabel: "Approved",
+        pillClass:
+          "bg-[#0B3B24] text-[#8CC63F] border border-[#8CC63F]/30 shadow-sm",
+        dotClass: "bg-[#8CC63F]",
+      };
+    case "SUBMITTED":
+      return {
+        label: "Submitted",
+        submissionLabel: "Awaiting Review",
+        pillClass:
+          "bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20",
+        dotClass: "bg-blue-500",
+      };
+    case "REVISION":
+      return {
+        label: "Revision Needed",
+        submissionLabel: "Revision Cycle",
+        pillClass:
+          "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25",
+        dotClass: "bg-amber-500",
+      };
+    default:
+      return {
+        label: "In Progress",
+        submissionLabel: "In Progress",
+        pillClass:
+          "bg-bg-app border border-border-subtle text-gray-600 dark:text-gray-300",
+        dotClass: "bg-gray-400",
+      };
+  }
+}
+
+export function sortSubmissionsNewestFirst(
+  submissions: TaskSubmission[]
+): TaskSubmission[] {
+  return [...submissions].sort((a, b) => {
+    const versionDiff = safeNumber(b?.version, 0) - safeNumber(a?.version, 0);
+    if (versionDiff !== 0) return versionDiff;
+    const timeA = new Date(a?.createdAt || 0).getTime() || 0;
+    const timeB = new Date(b?.createdAt || 0).getTime() || 0;
+    return timeB - timeA;
+  });
+}
+
+export function getLatestRevisionFeedback(
+  submissions: TaskSubmission[]
+): { feedback: string; version?: number; createdAt?: string } | null {
+  const sorted = sortSubmissionsNewestFirst(submissions);
+  for (const sub of sorted) {
+    if (typeof sub?.adminFeedback === "string" && sub.adminFeedback.trim()) {
+      return {
+        feedback: sub.adminFeedback.trim(),
+        version: sub.version,
+        createdAt: sub.createdAt,
+      };
+    }
+  }
+  return null;
+}
+
+export function getSubmissionMedia(sub: TaskSubmission) {
+  const videoHref = sanitizeHttpUrl(sub.url || sub.videoUrl);
+  const fileHref = sanitizeHttpUrl(sub.fileUrl);
+  const isVideo =
+    sub.deliverableType === "VIDEO_LINK" || Boolean(videoHref);
+  const isFile =
+    !isVideo &&
+    (sub.deliverableType === "DOCUMENT_FILE" || Boolean(fileHref));
+  const href = videoHref || fileHref;
+  const label = isVideo
+    ? "View Video Deliverable"
+    : sub.originalName ||
+      (fileHref ? deriveFilenameFromUrl(fileHref, "Document File") : "View Deliverable");
+
+  return {
+    videoHref,
+    fileHref,
+    href,
+    isVideo,
+    isFile,
+    label,
+  };
+}

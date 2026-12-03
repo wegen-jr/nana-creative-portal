@@ -10,6 +10,7 @@ interface ErrorBoundaryProps {
   onRetry?: () => void;
   title?: string;
   description?: string;
+  homeHref?: string;
 }
 
 interface ErrorBoundaryState {
@@ -85,7 +86,7 @@ export class ErrorBoundary extends Component<
               </button>
 
               <Link
-                href="/admin"
+                href={this.props.homeHref || "/admin"}
                 className="min-h-[44px] px-5 py-2.5 rounded-xl border border-border-subtle bg-bg-app hover:bg-border-subtle/50 text-text-primary font-bold text-xs transition-colors flex items-center justify-center gap-2"
               >
                 <Home className="w-4 h-4 text-[#8CC63F]" />
