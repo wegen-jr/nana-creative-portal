@@ -135,7 +135,8 @@ function findUuidByEmail(
 }
 
 /**
- * Authentication Service consuming /auth/login, /user/me, and /user (UUID lookup fallback).
+ * Authentication Service consuming /auth/login and /user (UUID/profile lookup fallback).
+ * Avoids post-login 404s by decoding JWT claims directly and enriching via /user when needed.
  */
 export const authService = {
   async login(credentials: LoginDto): Promise<AuthResponse> {
@@ -144,10 +145,21 @@ export const authService = {
       credentials
     );
 
+    const rawObj = (
+      response.data && typeof response.data === "object" ? response.data : {}
+    ) as Record<string, unknown>;
     const unwrapped = unwrapItem<AuthResponse>(response.data);
+    const unwrappedObj = (
+      unwrapped && typeof unwrapped === "object" ? unwrapped : {}
+    ) as Record<string, unknown>;
+
     const token =
-      unwrapped?.access_token ||
-      unwrapped?.accessToken ||
+      (typeof unwrappedObj.access_token === "string" && unwrappedObj.access_token) ||
+      (typeof unwrappedObj.accessToken === "string" && unwrappedObj.accessToken) ||
+      (typeof unwrappedObj.token === "string" && unwrappedObj.token) ||
+      (typeof rawObj.access_token === "string" && rawObj.access_token) ||
+      (typeof rawObj.accessToken === "string" && rawObj.accessToken) ||
+      (typeof rawObj.token === "string" && rawObj.token) ||
       "";
 
     if (!token) {
@@ -159,103 +171,67 @@ export const authService = {
     }
 
     const claims = decodeJwtClaims(token) || {};
+    const loginUser = unwrapped?.user;
+    let validId = pickFirstValidUuid(loginUser?.id, claims.id) || "";
+    const resolvedEmail =
+      loginUser?.email || claims.email || credentials.email;
+    let resolvedName = loginUser?.name || claims.name || "";
+    let resolvedRole = normalizeUserRole(
+      loginUser?.role || claims.role || "USER"
+    );
 
-    try {
-      const profileResponse = await apiClient.get<unknown>("/user/me", {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      const profile = unwrapProfilePayload(profileResponse.data);
-      const validId =
-        pickFirstValidUuid(
-          profile?.id,
-          unwrapped?.user?.id,
-          claims.id
-        ) || "";
-
-      const mergedProfile: UserResponseDto = {
-        id: validId,
-        name:
-          profile?.name ||
-          unwrapped?.user?.name ||
-          claims.name ||
-          credentials.email.split("@")[0] ||
-          "",
-        email:
-          profile?.email ||
-          unwrapped?.user?.email ||
-          claims.email ||
-          credentials.email,
-        role: normalizeUserRole(
-          profile?.role || unwrapped?.user?.role || claims.role
-        ),
-        createdAt: profile?.createdAt || new Date().toISOString(),
-        updatedAt: profile?.updatedAt || new Date().toISOString(),
-      };
-
-      // Secondary fallback if /user/me and JWT lacked a valid UUID and user is Admin
-      if (!isValidUuid(mergedProfile.id) && isAdminRole(mergedProfile.role)) {
-        const matchedUuid = await this.lookupUuidByEmailFromDirectory(
-          mergedProfile.email,
-          token
+    // Enrich missing UUID or display name from GET /user or GET /user/{id} without hitting /user/me
+    if (!isValidUuid(validId) && resolvedEmail) {
+      try {
+        const dirRes = await apiClient.get<unknown>("/user", {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const users = unwrapList<UserResponseDto>(dirRes.data);
+        const match = users.find(
+          (u) =>
+            u?.email &&
+            u.email.trim().toLowerCase() === resolvedEmail.trim().toLowerCase()
         );
-        if (matchedUuid) {
-          mergedProfile.id = matchedUuid;
+        if (match) {
+          if (isValidUuid(match.id)) validId = match.id.trim();
+          if (!resolvedName && match.name) resolvedName = match.name;
+          if (match.role) resolvedRole = normalizeUserRole(match.role);
         }
+      } catch {
+        // Non-admin users may not have permission to list /user; keep JWT claims
       }
-
-      if (typeof window !== "undefined") {
-        localStorage.setItem(USER_DATA_KEY, JSON.stringify(mergedProfile));
-        window.dispatchEvent(new Event("nana_auth_change"));
+    } else if (isValidUuid(validId) && !resolvedName) {
+      try {
+        const userRes = await apiClient.get<unknown>(`/user/${validId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const profile = unwrapProfilePayload(userRes.data);
+        if (profile?.name) resolvedName = profile.name;
+        if (profile?.role) resolvedRole = normalizeUserRole(profile.role);
+      } catch {
+        // Keep JWT claims if single-user lookup is unavailable
       }
-
-      return {
-        ...unwrapped,
-        access_token: token,
-        user: mergedProfile,
-      };
-    } catch {
-      const loginUser = unwrapped?.user;
-      const validId =
-        pickFirstValidUuid(loginUser?.id, claims.id) || "";
-      const fallbackIdentity: UserResponseDto = {
-        id: validId,
-        name:
-          loginUser?.name ||
-          claims.name ||
-          credentials.email.split("@")[0] ||
-          "",
-        email: loginUser?.email || claims.email || credentials.email,
-        role: normalizeUserRole(loginUser?.role || claims.role || "USER"),
-        createdAt: loginUser?.createdAt || new Date().toISOString(),
-        updatedAt: loginUser?.updatedAt || new Date().toISOString(),
-      };
-
-      if (
-        !isValidUuid(fallbackIdentity.id) &&
-        isAdminRole(fallbackIdentity.role)
-      ) {
-        const matchedUuid = await this.lookupUuidByEmailFromDirectory(
-          fallbackIdentity.email,
-          token
-        );
-        if (matchedUuid) {
-          fallbackIdentity.id = matchedUuid;
-        }
-      }
-
-      if (typeof window !== "undefined") {
-        localStorage.setItem(USER_DATA_KEY, JSON.stringify(fallbackIdentity));
-        window.dispatchEvent(new Event("nana_auth_change"));
-      }
-      return {
-        ...unwrapped,
-        access_token: token,
-        user: fallbackIdentity,
-      };
     }
+
+    const mergedProfile: UserResponseDto = {
+      id: validId,
+      name: resolvedName || resolvedEmail.split("@")[0] || "",
+      email: resolvedEmail,
+      role: resolvedRole,
+      createdAt: loginUser?.createdAt || new Date().toISOString(),
+      updatedAt: loginUser?.updatedAt || new Date().toISOString(),
+    };
+
+    if (typeof window !== "undefined") {
+      localStorage.setItem(USER_DATA_KEY, JSON.stringify(mergedProfile));
+      window.dispatchEvent(new Event("nana_auth_change"));
+    }
+
+    return {
+      ...unwrapped,
+      access_token: token,
+      user: mergedProfile,
+    };
   },
 
   async lookupUuidByEmailFromDirectory(
@@ -279,61 +255,51 @@ export const authService = {
 
   async getProfile(): Promise<UserResponseDto | null> {
     const token = this.getToken();
-    const claims = token ? decodeJwtClaims(token) : null;
+    if (!token) return null;
 
-    try {
-      const response = await apiClient.get<unknown>("/user/me");
-      const profile = unwrapProfilePayload(response.data);
-      if (profile) {
-        const validId =
-          pickFirstValidUuid(profile.id, claims?.id) || "";
-        const normalizedProfile: UserResponseDto = {
-          ...profile,
-          id: validId,
-          email: profile.email || claims?.email || "",
-          name:
-            profile.name ||
-            claims?.name ||
-            profile.email?.split("@")[0] ||
-            "",
-          role: normalizeUserRole(profile.role || claims?.role),
-        };
-        if (typeof window !== "undefined") {
-          localStorage.setItem(
-            USER_DATA_KEY,
-            JSON.stringify(normalizedProfile)
-          );
-        }
-        return normalizedProfile;
-      }
-      return null;
-    } catch {
-      const stored = this.getStoredUser();
-      if (stored) {
-        if (!isValidUuid(stored.id) && claims?.id && isValidUuid(claims.id)) {
-          const patched = { ...stored, id: claims.id };
-          if (typeof window !== "undefined") {
-            localStorage.setItem(USER_DATA_KEY, JSON.stringify(patched));
-          }
-          return patched;
-        }
-        return stored;
-      }
+    const claims = decodeJwtClaims(token);
+    const stored = this.getStoredUser();
 
-      if (!claims) return null;
-
-      return {
-        id: claims.id || "",
+    if (stored) {
+      const patchedId = pickFirstValidUuid(stored.id, claims?.id) || "";
+      const patched: UserResponseDto = {
+        ...stored,
+        id: patchedId,
+        email: stored.email || claims?.email || "",
         name:
-          claims.name ||
-          claims.email?.split("@")[0] ||
+          stored.name ||
+          claims?.name ||
+          (stored.email || claims?.email || "").split("@")[0] ||
           "",
-        email: claims.email || "",
-        role: claims.role || "USER",
-        createdAt: "",
-        updatedAt: "",
+        role: normalizeUserRole(stored.role || claims?.role),
       };
+      if (
+        patched.id !== stored.id ||
+        patched.role !== stored.role ||
+        patched.name !== stored.name
+      ) {
+        if (typeof window !== "undefined") {
+          localStorage.setItem(USER_DATA_KEY, JSON.stringify(patched));
+        }
+      }
+      return patched;
     }
+
+    if (!claims) return null;
+
+    const fallbackProfile: UserResponseDto = {
+      id: claims.id || "",
+      name: claims.name || claims.email?.split("@")[0] || "",
+      email: claims.email || "",
+      role: normalizeUserRole(claims.role),
+      createdAt: "",
+      updatedAt: "",
+    };
+
+    if (typeof window !== "undefined") {
+      localStorage.setItem(USER_DATA_KEY, JSON.stringify(fallbackProfile));
+    }
+    return fallbackProfile;
   },
 
   /**

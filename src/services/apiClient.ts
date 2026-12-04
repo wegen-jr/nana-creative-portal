@@ -4,15 +4,12 @@ import axios, {
   InternalAxiosRequestConfig,
 } from "axios";
 
-const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim() || "";
+const DEFAULT_API_URL = "https://nana-backend-2jvy.onrender.com";
+const configuredApiUrl =
+  process.env.NEXT_PUBLIC_API_URL?.trim() || DEFAULT_API_URL;
 
-export const API_BASE_URL = configuredApiUrl.replace(/\/+$/, "");
-
-if (!API_BASE_URL && typeof window !== "undefined") {
-  console.error(
-    "API base URL is not configured. Set NEXT_PUBLIC_API_URL in your environment."
-  );
-}
+export const API_BASE_URL =
+  configuredApiUrl.replace(/\/+$/, "") || DEFAULT_API_URL;
 
 export const AUTH_TOKEN_KEY = "nana_auth_token";
 export const USER_DATA_KEY = "nana_user_data";
