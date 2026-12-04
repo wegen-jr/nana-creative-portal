@@ -255,6 +255,20 @@ export function useWorkspaceData() {
     [currentPayroll, tasks, companiesMap, servicesMap, tiersMap, user]
   );
 
+  const payrollTasksMap = useMemo(
+    () =>
+      hydratedPayroll.tasks.reduce<Record<string, Record<string, unknown>>>(
+        (acc, item) => {
+          if (item.taskId) {
+            acc[item.taskId] = item as unknown as Record<string, unknown>;
+          }
+          return acc;
+        },
+        {}
+      ),
+    [hydratedPayroll]
+  );
+
   const metrics = useMemo<WorkspaceMetrics>(() => {
     const assignedCount = tasks.length;
     const awaitingReviewCount = tasks.filter(
@@ -267,7 +281,16 @@ export function useWorkspaceData() {
     const approvedCount = approvedTasks.length;
 
     const approvedTaskSum = approvedTasks.reduce(
-      (sum, task) => sum + resolveTaskRateEtb(task, tiersMap),
+      (sum, task) =>
+        sum +
+        resolveTaskRateEtb(
+          task,
+          tiersMap,
+          servicesMap,
+          payrollTasksMap,
+          submissionsByTaskId[task.id]?.[0],
+          companiesMap
+        ),
       0
     );
 
@@ -286,7 +309,16 @@ export function useWorkspaceData() {
       approvedCount,
       approvedLockedEtb: payrollSum,
     };
-  }, [tasks, tiersMap, currentPayroll, hydratedPayroll]);
+  }, [
+    tasks,
+    tiersMap,
+    servicesMap,
+    companiesMap,
+    payrollTasksMap,
+    submissionsByTaskId,
+    currentPayroll,
+    hydratedPayroll,
+  ]);
 
   return {
     tasks,
@@ -297,6 +329,7 @@ export function useWorkspaceData() {
     tiersMap,
     currentPayroll,
     hydratedPayroll,
+    payrollTasksMap,
     metrics,
     loading,
     isRefreshing,

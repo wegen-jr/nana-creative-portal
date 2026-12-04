@@ -176,13 +176,13 @@ export default function TaskSubmissionDrawer({
     safeString(task.assignedTo?.email).trim() ||
     safeString(resolvedNames?.assigneeEmail).trim();
 
+  // Most recent submission is targeted for approval or revision feedback
+  const latestSubmission = submissions.length > 0 ? submissions[0] : null;
+
   const rateDisplay =
     resolvedNames?.rateEtb && resolvedNames.rateEtb > 0
       ? resolvedNames.rateEtb
-      : resolveTaskRateEtb(task);
-
-  // Most recent submission is targeted for approval or revision feedback
-  const latestSubmission = submissions.length > 0 ? submissions[0] : null;
+      : resolveTaskRateEtb(task, undefined, undefined, undefined, latestSubmission);
 
   const handleApprove = async () => {
     if (!latestSubmission) {

@@ -220,6 +220,7 @@ function hydrateTaskItem(
   const rateEtb = resolveDeliverableEtb(parentTask, {
     tiersMap,
     servicesMap,
+    companiesMap,
     payrollItem: {
       ...(raw as Record<string, unknown>),
       rateEtb: itemDirectEtb > 0 ? itemDirectEtb : undefined,

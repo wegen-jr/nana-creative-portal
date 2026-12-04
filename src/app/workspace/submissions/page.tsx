@@ -34,6 +34,7 @@ export default function MySubmissionsPage() {
     companiesMap,
     servicesMap,
     tiersMap,
+    payrollTasksMap,
     metrics,
     loading,
     isRefreshing,
@@ -84,7 +85,15 @@ export default function MySubmissionsPage() {
       if (!sub) return false;
       const parent = sub.parentTask;
       const info = parent
-        ? resolveTaskDetails(parent, companiesMap, servicesMap, tiersMap)
+        ? resolveTaskDetails(
+            parent,
+            companiesMap,
+            servicesMap,
+            tiersMap,
+            undefined,
+            payrollTasksMap,
+            sub
+          )
         : null;
       const media = getSubmissionMedia(sub, info?.assetProfile);
 
@@ -387,7 +396,10 @@ export default function MySubmissionsPage() {
                         parent,
                         companiesMap,
                         servicesMap,
-                        tiersMap
+                        tiersMap,
+                        undefined,
+                        payrollTasksMap,
+                        sub
                       )
                     : null;
                   const media = getSubmissionMedia(sub, info?.assetProfile);
@@ -566,7 +578,10 @@ export default function MySubmissionsPage() {
                     parent,
                     companiesMap,
                     servicesMap,
-                    tiersMap
+                    tiersMap,
+                    undefined,
+                    payrollTasksMap,
+                    sub
                   )
                 : null;
               const media = getSubmissionMedia(sub, info?.assetProfile);

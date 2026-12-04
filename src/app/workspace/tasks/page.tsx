@@ -33,6 +33,7 @@ export default function MyAssignedTasksPage() {
     companiesMap,
     servicesMap,
     tiersMap,
+    payrollTasksMap,
     loading,
     isRefreshing,
     loadError,
@@ -65,7 +66,10 @@ export default function MyAssignedTasksPage() {
         task,
         companiesMap,
         servicesMap,
-        tiersMap
+        tiersMap,
+        undefined,
+        payrollTasksMap,
+        submissionsByTaskId[task.id]?.[0]
       );
       const title = safeString(task.title).toLowerCase();
       const brief = safeString(task.brief).toLowerCase();
@@ -276,7 +280,10 @@ export default function MyAssignedTasksPage() {
                     task,
                     companiesMap,
                     servicesMap,
-                    tiersMap
+                    tiersMap,
+                    undefined,
+                    payrollTasksMap,
+                    submissionsByTaskId[task.id]?.[0]
                   );
                   const statusMeta = getTaskStatusMeta(task.status);
                   const taskSubs = submissionsByTaskId[task.id] || [];
@@ -443,7 +450,10 @@ export default function MyAssignedTasksPage() {
                 task,
                 companiesMap,
                 servicesMap,
-                tiersMap
+                tiersMap,
+                undefined,
+                payrollTasksMap,
+                submissionsByTaskId[task.id]?.[0]
               );
               const statusMeta = getTaskStatusMeta(task.status);
               const taskSubs = submissionsByTaskId[task.id] || [];

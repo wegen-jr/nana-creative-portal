@@ -188,17 +188,6 @@ export default function DeliverableDetailsDrawer({
     };
   }, [liveTask, context]);
 
-  const resolved = useMemo(() => {
-    if (!mergedTask) return null;
-    return resolveTaskDetails(
-      mergedTask,
-      companiesMap,
-      servicesMap,
-      tiersMap,
-      usersMap
-    );
-  }, [mergedTask, companiesMap, servicesMap, tiersMap, usersMap]);
-
   const activeSubmission: TaskSubmission | null = useMemo(() => {
     if (submissions.length === 0) return context?.submission || null;
     if (selectedSubmissionId) {
@@ -208,6 +197,36 @@ export default function DeliverableDetailsDrawer({
     }
     return submissions[0];
   }, [submissions, selectedSubmissionId, context?.submission]);
+
+  const resolved = useMemo(() => {
+    if (!mergedTask) return null;
+    const payrollTasksMap =
+      context?.payrollItem && mergedTask.id
+        ? {
+            [mergedTask.id]: context.payrollItem as unknown as Record<
+              string,
+              unknown
+            >,
+          }
+        : undefined;
+    return resolveTaskDetails(
+      mergedTask,
+      companiesMap,
+      servicesMap,
+      tiersMap,
+      usersMap,
+      payrollTasksMap,
+      activeSubmission
+    );
+  }, [
+    mergedTask,
+    companiesMap,
+    servicesMap,
+    tiersMap,
+    usersMap,
+    context?.payrollItem,
+    activeSubmission,
+  ]);
 
   if (!context || !mergedTask || !resolved) {
     return (

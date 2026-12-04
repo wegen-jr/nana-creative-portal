@@ -37,6 +37,7 @@ interface WorkspaceContextValue {
   tiersMap: Record<string, ServiceTier>;
   currentPayroll: CurrentPayrollCycleResponse | null;
   hydratedPayroll: HydratedPayrollSummary;
+  payrollTasksMap: Record<string, Record<string, unknown>>;
   metrics: WorkspaceMetrics;
   loading: boolean;
   isRefreshing: boolean;

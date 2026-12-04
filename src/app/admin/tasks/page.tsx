@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import {
   Company,
+  CurrentPayrollCycleResponse,
   ServiceDepartment,
   ServiceTier,
   Task,
@@ -33,6 +34,8 @@ import taskService from "@/services/taskService";
 import companyService from "@/services/companyService";
 import serviceDepartmentService from "@/services/serviceDepartmentService";
 import userService from "@/services/userService";
+import payrollService from "@/services/payrollService";
+import { hydratePayrollData } from "@/utils/payrollHydration";
 import { useToast } from "@/contexts/ToastContext";
 import AnimatedCounter from "@/components/dashboard/AnimatedCounter";
 import TaskDrawer, { TaskSaveResult } from "@/components/tasks/TaskDrawer";
@@ -105,6 +108,10 @@ export default function TasksManagementPage() {
     return () => clearTimeout(timer);
   }, [assignmentAnnouncement]);
 
+  const [payroll, setPayroll] = useState<CurrentPayrollCycleResponse | null>(
+    null
+  );
+
   const fetchTasksAndLookups = useCallback(
     async (showRefreshToast = false) => {
       setLoadError(null);
@@ -114,9 +121,14 @@ export default function TasksManagementPage() {
         companyService.getAllCompanies(),
         serviceDepartmentService.getAllServices(true),
         userService.getAllUsers(),
+        payrollService.getCurrentCycle(),
       ]);
 
       if (!mountedRef.current) return;
+
+      const payrollData =
+        results[4].status === "fulfilled" ? results[4].value : null;
+      setPayroll(payrollData);
 
       const tasksResult = results[0];
       if (tasksResult.status === "rejected") {
@@ -235,10 +247,33 @@ export default function TasksManagementPage() {
     }
   };
 
+  const payrollTasksMap = useMemo(() => {
+    const hydrated = hydratePayrollData(payroll, {
+      companiesMap,
+      servicesMap,
+      tiersMap,
+      usersMap,
+    });
+    return hydrated.tasks.reduce<Record<string, Record<string, unknown>>>(
+      (acc, item) => {
+        if (item.taskId) acc[item.taskId] = item as unknown as Record<string, unknown>;
+        return acc;
+      },
+      {}
+    );
+  }, [payroll, companiesMap, servicesMap, tiersMap, usersMap]);
+
   const resolveNames = useCallback(
     (t: Task) =>
-      resolveTaskDetails(t, companiesMap, servicesMap, tiersMap, usersMap),
-    [companiesMap, servicesMap, tiersMap, usersMap]
+      resolveTaskDetails(
+        t,
+        companiesMap,
+        servicesMap,
+        tiersMap,
+        usersMap,
+        payrollTasksMap
+      ),
+    [companiesMap, servicesMap, tiersMap, usersMap, payrollTasksMap]
   );
 
   const filteredTasks = useMemo(() => {

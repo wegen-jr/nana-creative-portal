@@ -48,6 +48,7 @@ export default function CreatorSubmissionDrawer() {
     companiesMap,
     servicesMap,
     tiersMap,
+    payrollTasksMap,
     isSubmitDrawerOpen,
     selectedDrawerTask,
     focusSubmissionForm,
@@ -116,8 +117,15 @@ export default function CreatorSubmissionDrawer() {
 
   const resolved = useMemo(() => {
     if (!activeTask) return null;
-    return resolveTaskDetails(activeTask, companiesMap, servicesMap, tiersMap);
-  }, [activeTask, companiesMap, servicesMap, tiersMap]);
+    return resolveTaskDetails(
+      activeTask,
+      companiesMap,
+      servicesMap,
+      tiersMap,
+      undefined,
+      payrollTasksMap
+    );
+  }, [activeTask, companiesMap, servicesMap, tiersMap, payrollTasksMap]);
 
   const defaultModeForTask =
     resolved?.assetProfile.defaultDeliverableMode || "VIDEO_LINK";

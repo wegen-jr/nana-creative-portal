@@ -42,6 +42,7 @@ export default function WorkspaceOverviewPage() {
     companiesMap,
     servicesMap,
     tiersMap,
+    payrollTasksMap,
     metrics,
     loading,
     isRefreshing,
@@ -352,7 +353,10 @@ export default function WorkspaceOverviewPage() {
                   task,
                   companiesMap,
                   servicesMap,
-                  tiersMap
+                  tiersMap,
+                  undefined,
+                  payrollTasksMap,
+                  submissionsByTaskId[task.id]?.[0]
                 );
                 const statusMeta = getTaskStatusMeta(task.status);
                 const taskSubs = submissionsByTaskId[task.id] || [];
@@ -539,7 +543,10 @@ export default function WorkspaceOverviewPage() {
                       parent,
                       companiesMap,
                       servicesMap,
-                      tiersMap
+                      tiersMap,
+                      undefined,
+                      payrollTasksMap,
+                      sub
                     )
                   : null;
                 const media = getSubmissionMedia(sub, info?.assetProfile);
