@@ -173,17 +173,6 @@ export default function AdminOverviewPage() {
     void loadExecutiveData(true);
   };
 
-  const resolveNames = (t: Task) =>
-    resolveTaskDetails(t, companiesMap, servicesMap, tiersMap, usersMap);
-
-  // Metrics
-  const activeTasksCount = tasks.filter((t) => t?.status !== "APPROVED").length;
-  const readyForReviewCount = tasks.filter(
-    (t) => t?.status === "SUBMITTED"
-  ).length;
-  const companiesCount = companies.length;
-  const pendingInquiriesCount = contacts.length;
-
   const hydratedPayroll = hydratePayrollData(payroll, {
     tasks,
     companiesMap,
@@ -192,6 +181,31 @@ export default function AdminOverviewPage() {
     usersMap,
   });
   const payrollEtb = hydratedPayroll.totalEtb;
+
+  const payrollTasksMap = hydratedPayroll.tasks.reduce<
+    Record<string, { rateEtb?: number; rateUsd?: number }>
+  >((acc, item) => {
+    if (item.taskId) acc[item.taskId] = item;
+    return acc;
+  }, {});
+
+  const resolveNames = (t: Task) =>
+    resolveTaskDetails(
+      t,
+      companiesMap,
+      servicesMap,
+      tiersMap,
+      usersMap,
+      payrollTasksMap
+    );
+
+  // Metrics
+  const activeTasksCount = tasks.filter((t) => t?.status !== "APPROVED").length;
+  const readyForReviewCount = tasks.filter(
+    (t) => t?.status === "SUBMITTED"
+  ).length;
+  const companiesCount = companies.length;
+  const pendingInquiriesCount = contacts.length;
 
   const containerVariants = {
     hidden: { opacity: 0 },
@@ -495,7 +509,7 @@ export default function AdminOverviewPage() {
                             •
                           </span>
                           <span className="text-[11px] text-gray-400 font-mono">
-                            Due {task.postingDate || "—"}
+                            Due {resolved.deadlineDisplay}
                           </span>
                         </div>
 

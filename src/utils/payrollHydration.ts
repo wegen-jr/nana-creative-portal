@@ -17,7 +17,7 @@ import {
 } from "@/utils/serviceAssetHelpers";
 import {
   isCleanDisplayName,
-  resolveTaskRateEtb,
+  resolveDeliverableEtb,
 } from "@/utils/workspaceHelpers";
 
 export interface PayrollHydrationLookups {
@@ -217,20 +217,14 @@ function hydrateTaskItem(
     raw as Record<string, unknown>,
     cycleEtbRateHint
   );
-  const taskRateEtb = parentTask ? resolveTaskRateEtb(parentTask, tiersMap) : 0;
-  const tierRateEtb = tier
-    ? pickMonetaryAmount(
-        tier.defaultRateEtb,
-        tier.rateEtb,
-        tier.defaultRate,
-        tier.rate,
-        tier.price,
-        tier.amount,
-        tier.defaultRateUsd
-      )
-    : 0;
-
-  const rateEtb = pickMonetaryAmount(itemDirectEtb, taskRateEtb, tierRateEtb);
+  const rateEtb = resolveDeliverableEtb(parentTask, {
+    tiersMap,
+    servicesMap,
+    payrollItem: {
+      ...(raw as Record<string, unknown>),
+      rateEtb: itemDirectEtb > 0 ? itemDirectEtb : undefined,
+    },
+  });
 
   return {
     taskId: safeString(raw.taskId || parentTask?.id),

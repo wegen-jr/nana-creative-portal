@@ -20,6 +20,7 @@ import {
   Layers,
   ChevronRight,
   AlertCircle,
+  X,
 } from "lucide-react";
 import {
   Company,
@@ -34,7 +35,7 @@ import serviceDepartmentService from "@/services/serviceDepartmentService";
 import userService from "@/services/userService";
 import { useToast } from "@/contexts/ToastContext";
 import AnimatedCounter from "@/components/dashboard/AnimatedCounter";
-import TaskDrawer from "@/components/tasks/TaskDrawer";
+import TaskDrawer, { TaskSaveResult } from "@/components/tasks/TaskDrawer";
 import TaskSubmissionDrawer from "@/components/tasks/TaskSubmissionDrawer";
 import DeliverableDetailsDrawer, {
   DeliverableDetailsContext,
@@ -90,6 +91,19 @@ export default function TasksManagementPage() {
   // Delete task confirmation modal
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  // Task assignment announcement banner (auto-dismisses after 6 seconds)
+  const [assignmentAnnouncement, setAssignmentAnnouncement] = useState<
+    string | null
+  >(null);
+
+  useEffect(() => {
+    if (!assignmentAnnouncement) return;
+    const timer = setTimeout(() => {
+      setAssignmentAnnouncement(null);
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [assignmentAnnouncement]);
 
   const fetchTasksAndLookups = useCallback(
     async (showRefreshToast = false) => {
@@ -277,6 +291,32 @@ export default function TasksManagementPage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
+      {/* Task Assignment Announcement Banner */}
+      {assignmentAnnouncement && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-between gap-3 px-4 py-3.5 rounded-2xl bg-[#0B3B24] border border-[#8CC63F] text-[#F7F9F8] shadow-lg shadow-[#0B3B24]/20"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-[#8CC63F]/20 border border-[#8CC63F]/40 flex items-center justify-center shrink-0">
+              <CheckCircle2 className="w-4 h-4 text-[#8CC63F]" />
+            </div>
+            <p className="text-xs sm:text-sm font-bold tracking-wide truncate">
+              {assignmentAnnouncement}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAssignmentAnnouncement(null)}
+            aria-label="Dismiss announcement"
+            className="p-1.5 rounded-lg text-[#F7F9F8]/80 hover:text-[#F7F9F8] hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Header Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-bg-surface rounded-2xl border border-border-subtle p-6 sm:p-8 shadow-sm transition-colors">
         <div>
@@ -897,7 +937,20 @@ export default function TasksManagementPage() {
           setTaskToEdit(null);
         }}
         taskToEdit={taskToEdit}
-        onSuccess={() => void fetchTasksAndLookups(false)}
+        onSuccess={(result?: TaskSaveResult) => {
+          if (result?.assignedToId) {
+            const mappedUser = usersMap[result.assignedToId];
+            const resolvedName =
+              mappedUser?.name?.trim() ||
+              mappedUser?.email?.trim() ||
+              result.assignedUserName ||
+              "Creator";
+            setAssignmentAnnouncement(
+              `Task assigned to ${resolvedName} successfully!`
+            );
+          }
+          void fetchTasksAndLookups(false);
+        }}
         onRequestCreateCompany={() => setIsCompanyDrawerOpen(true)}
         onRequestCreateService={() => setIsServiceDrawerOpen(true)}
       />

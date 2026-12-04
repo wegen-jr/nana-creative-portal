@@ -87,6 +87,25 @@ export function isCleanDisplayName(value?: unknown): value is string {
   return true;
 }
 
+export interface DeliverableEtbLookups {
+  tiersMap?: Record<string, ServiceTier>;
+  servicesMap?: Record<string, ServiceDepartment>;
+  payrollTasksMap?: Record<
+    string,
+    {
+      rateEtb?: number;
+      rateUsd?: number;
+      amount?: number;
+      price?: number;
+      rate?: number;
+      totalAmount?: number;
+      totalEtb?: number;
+    }
+  >;
+  submission?: Partial<TaskSubmission> | null;
+  payrollItem?: Record<string, unknown> | null;
+}
+
 export function resolveTierRateEtb(
   tier?: Partial<ServiceTier> | null
 ): number {
@@ -103,23 +122,156 @@ export function resolveTierRateEtb(
   );
 }
 
+export function resolveServiceRateEtb(
+  service?: Partial<ServiceDepartment> | null,
+  tierId?: string
+): number {
+  if (!service) return 0;
+  const sRecord = service as unknown as Record<string, unknown>;
+  const directServiceRate = pickMonetaryAmount(
+    sRecord.defaultRateEtb,
+    sRecord.rateEtb,
+    sRecord.defaultRate,
+    sRecord.rate,
+    sRecord.price,
+    sRecord.amount,
+    sRecord.defaultRateUsd,
+    sRecord.rateUsd
+  );
+  if (directServiceRate > 0) return directServiceRate;
+
+  const tiersList = Array.isArray(service.tiers)
+    ? service.tiers
+    : Array.isArray(service.pricingTiers)
+    ? service.pricingTiers
+    : [];
+
+  if (tierId) {
+    const matchedTier = tiersList.find((t) => t?.id === tierId);
+    const matchedRate = resolveTierRateEtb(matchedTier);
+    if (matchedRate > 0) return matchedRate;
+  }
+
+  if (tiersList.length === 1) {
+    return resolveTierRateEtb(tiersList[0]);
+  }
+
+  return 0;
+}
+
+/**
+ * Central relational ETB rate resolver.
+ * Priority order (zero USD conversion):
+ * 1. Matched Payroll item (GET /payroll breakdown)
+ * 2. Direct rate/price on TaskSubmission or Task
+ * 3. Task's linked Pricing Tier (task.tier or tiersMap[task.tierId])
+ * 4. Task's linked Service (task.service or servicesMap[task.serviceId])
+ */
+export function resolveDeliverableEtb(
+  item?: Partial<Task> | Partial<TaskSubmission> | null,
+  lookupMaps: DeliverableEtbLookups = {}
+): number {
+  if (!item && !lookupMaps.payrollItem && !lookupMaps.submission) return 0;
+
+  const itemRecord = (item || {}) as Record<string, unknown>;
+  const subRecord = (lookupMaps.submission || {}) as Record<string, unknown>;
+  const taskObj = (
+    (itemRecord.parentTask as Partial<Task> | undefined) ||
+    (itemRecord.task as Partial<Task> | undefined) ||
+    item
+  ) as Partial<Task> | undefined;
+  const taskRecord = (taskObj || {}) as Record<string, unknown>;
+
+  const taskId = safeString(
+    itemRecord.taskId || taskObj?.id || subRecord.taskId
+  ).trim();
+
+  // 1. Direct payout/amount on matched Payroll item
+  const payrollRecord =
+    lookupMaps.payrollItem ||
+    (taskId && lookupMaps.payrollTasksMap
+      ? (lookupMaps.payrollTasksMap[taskId] as Record<string, unknown> | undefined)
+      : undefined);
+
+  if (payrollRecord) {
+    const payrollEtb = pickMonetaryAmount(
+      payrollRecord.rateEtb,
+      payrollRecord.totalEtb,
+      payrollRecord.totalAmount,
+      payrollRecord.amount,
+      payrollRecord.price,
+      payrollRecord.rate,
+      payrollRecord.payoutEtb,
+      payrollRecord.payout,
+      payrollRecord.rateLockedEtb,
+      payrollRecord.rateLockedUsd,
+      payrollRecord.rateUsd
+    );
+    if (payrollEtb > 0) return payrollEtb;
+  }
+
+  // 2. Direct rate/price on TaskSubmission or Task
+  const directSubmissionOrTaskEtb = pickMonetaryAmount(
+    subRecord.amount,
+    subRecord.price,
+    subRecord.rate,
+    subRecord.lockedRate,
+    subRecord.rateEtb,
+    subRecord.rateLockedEtb,
+    subRecord.rateLocked,
+    subRecord.rateLockedUsd,
+    subRecord.rateUsd,
+    taskRecord.rateLockedEtb,
+    taskRecord.rateEtb,
+    taskRecord.rateLocked,
+    taskRecord.lockedRate,
+    taskRecord.price,
+    taskRecord.amount,
+    taskRecord.rate,
+    taskRecord.payoutEtb,
+    taskRecord.payout,
+    taskRecord.totalAmount,
+    taskRecord.totalEtb,
+    taskRecord.rateLockedUsd,
+    taskRecord.defaultRateUsd,
+    taskRecord.rateUsd,
+    itemRecord.price,
+    itemRecord.rate,
+    itemRecord.amount,
+    itemRecord.lockedRate
+  );
+  if (directSubmissionOrTaskEtb > 0) return directSubmissionOrTaskEtb;
+
+  // 3. Rate/price on Task's linked Pricing Tier
+  const tiersMap = lookupMaps.tiersMap || {};
+  const tierId = safeString(taskObj?.tierId || taskObj?.tier?.id).trim();
+  const tier = taskObj?.tier || (tierId ? tiersMap[tierId] : undefined);
+  const tierEtb = resolveTierRateEtb(tier);
+  if (tierEtb > 0) return tierEtb;
+
+  // 4. Rate/price on Task's linked Service
+  const servicesMap = lookupMaps.servicesMap || {};
+  const serviceId = safeString(
+    taskObj?.serviceId || taskObj?.service?.id
+  ).trim();
+  const service =
+    taskObj?.service || (serviceId ? servicesMap[serviceId] : undefined);
+  return resolveServiceRateEtb(service, tierId || undefined);
+}
+
 export function resolveTaskRateEtb(
   task?: Partial<Task> | null,
-  tiersMap: Record<string, ServiceTier> = {}
+  tiersMap: Record<string, ServiceTier> = {},
+  servicesMap: Record<string, ServiceDepartment> = {},
+  payrollTasksMap?: DeliverableEtbLookups["payrollTasksMap"],
+  submission?: Partial<TaskSubmission> | null
 ): number {
-  if (!task) return 0;
-  const tier = task.tier || (task.tierId ? tiersMap[task.tierId] : undefined);
-  return pickMonetaryAmount(
-    task.rateLockedEtb,
-    task.rateEtb,
-    task.rateLocked,
-    task.rateLockedUsd,
-    task.price,
-    task.amount,
-    task.rate,
-    task.defaultRateUsd,
-    resolveTierRateEtb(tier)
-  );
+  return resolveDeliverableEtb(task, {
+    tiersMap,
+    servicesMap,
+    payrollTasksMap,
+    submission,
+  });
 }
 
 export function sanitizeHttpUrl(raw?: unknown): string | null {
@@ -217,7 +369,9 @@ export function resolveTaskDetails(
   companiesMap: Record<string, Company> = {},
   servicesMap: Record<string, ServiceDepartment> = {},
   tiersMap: Record<string, ServiceTier> = {},
-  usersMap: Record<string, UserResponseDto> = {}
+  usersMap: Record<string, UserResponseDto> = {},
+  payrollTasksMap?: DeliverableEtbLookups["payrollTasksMap"],
+  submission?: Partial<TaskSubmission> | null
 ): ResolvedTaskDetails {
   const company =
     task.company || (task.companyId ? companiesMap[task.companyId] : undefined);
@@ -249,7 +403,13 @@ export function resolveTaskDetails(
     : rawAssigneeEmail || "—";
   const assigneeEmail = rawAssigneeEmail;
 
-  const rateEtb = resolveTaskRateEtb(task, tiersMap);
+  const rateEtb = resolveTaskRateEtb(
+    task,
+    tiersMap,
+    servicesMap,
+    payrollTasksMap,
+    submission
+  );
   const assetProfile = getServiceAssetProfile(
     service,
     serviceName !== "—" ? serviceName : undefined

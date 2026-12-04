@@ -39,10 +39,17 @@ import {
 import { getServiceAssetProfile } from "@/utils/serviceAssetHelpers";
 import { resolveTierRateEtb } from "@/utils/workspaceHelpers";
 
+export interface TaskSaveResult {
+  assignedToId: string;
+  assignedUserName: string;
+  isEdit: boolean;
+  title: string;
+}
+
 interface TaskDrawerProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (result?: TaskSaveResult) => void;
   taskToEdit?: Task | null;
   onRequestCreateCompany?: () => void;
   onRequestCreateService?: () => void;
@@ -294,7 +301,18 @@ export default function TaskDrawer({
         toast.success(`Task "${title.trim()}" scheduled and rate locked`);
       }
 
-      onSuccess();
+      const assignedUser = users.find((u) => u?.id === assignedToId.trim());
+      const assignedUserName =
+        assignedUser?.name?.trim() ||
+        assignedUser?.email?.trim() ||
+        "";
+
+      onSuccess({
+        assignedToId: assignedToId.trim(),
+        assignedUserName,
+        isEdit: Boolean(taskToEdit),
+        title: title.trim(),
+      });
       onClose();
     } catch (err: unknown) {
       toast.handleApiError(err);

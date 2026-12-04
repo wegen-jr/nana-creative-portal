@@ -22,6 +22,7 @@ import {
 import {
   Company,
   ServiceDepartment,
+  CurrentPayrollCycleResponse,
   ServiceTier,
   Task,
   TaskSubmission,
@@ -32,6 +33,8 @@ import taskSubmissionService from "@/services/taskSubmissionService";
 import companyService from "@/services/companyService";
 import serviceDepartmentService from "@/services/serviceDepartmentService";
 import userService from "@/services/userService";
+import payrollService from "@/services/payrollService";
+import { hydratePayrollData } from "@/utils/payrollHydration";
 import { useToast } from "@/contexts/ToastContext";
 import AnimatedCounter from "@/components/dashboard/AnimatedCounter";
 import TaskSubmissionDrawer from "@/components/tasks/TaskSubmissionDrawer";
@@ -77,6 +80,9 @@ export default function TaskSubmissionsPage() {
   >({});
   const [tiersMap, setTiersMap] = useState<Record<string, ServiceTier>>({});
   const [usersMap, setUsersMap] = useState<Record<string, UserResponseDto>>({});
+  const [payroll, setPayroll] = useState<CurrentPayrollCycleResponse | null>(
+    null
+  );
 
   // Filters & Search
   const [searchTerm, setSearchTerm] = useState("");
@@ -98,9 +104,14 @@ export default function TaskSubmissionsPage() {
         companyService.getAllCompanies(),
         serviceDepartmentService.getAllServices(true),
         userService.getAllUsers(),
+        payrollService.getCurrentCycle(),
       ]);
 
       if (!mountedRef.current) return;
+
+      const payrollData =
+        results[4].status === "fulfilled" ? results[4].value : null;
+      setPayroll(payrollData);
 
       const tasksResult = results[0];
       if (tasksResult.status === "rejected") {
@@ -212,8 +223,23 @@ export default function TaskSubmissionsPage() {
     void fetchSubmissionsAndLookups(true);
   };
 
+  const payrollTasksMap = useMemo(() => {
+    const hydrated = hydratePayrollData(payroll, {
+      companiesMap,
+      servicesMap,
+      tiersMap,
+      usersMap,
+    });
+    return hydrated.tasks.reduce<
+      Record<string, { rateEtb?: number; rateUsd?: number }>
+    >((acc, item) => {
+      if (item.taskId) acc[item.taskId] = item;
+      return acc;
+    }, {});
+  }, [payroll, companiesMap, servicesMap, tiersMap, usersMap]);
+
   const resolveNames = useCallback(
-    (t?: Task) => {
+    (t?: Task, sub?: TaskSubmission) => {
       if (!t) {
         return {
           companyName: "—",
@@ -231,10 +257,12 @@ export default function TaskSubmissionsPage() {
         companiesMap,
         servicesMap,
         tiersMap,
-        usersMap
+        usersMap,
+        payrollTasksMap,
+        sub
       );
     },
-    [companiesMap, servicesMap, tiersMap, usersMap]
+    [companiesMap, servicesMap, tiersMap, usersMap, payrollTasksMap]
   );
 
   const filteredSubmissions = useMemo(() => {
@@ -547,7 +575,7 @@ export default function TaskSubmissionsPage() {
               ) : (
                 filteredSubmissions.map((sub) => {
                   const parent = sub.parentTask;
-                  const resolved = resolveNames(parent);
+                  const resolved = resolveNames(parent, sub);
                   const status = parent?.status || sub.status || "SUBMITTED";
                   const media = getSubmissionMedia(sub, resolved.assetProfile);
                   const submitterName = isCleanDisplayName(sub.submittedBy?.name)
@@ -722,7 +750,7 @@ export default function TaskSubmissionsPage() {
           ) : (
             filteredSubmissions.map((sub) => {
               const parent = sub.parentTask;
-              const resolved = resolveNames(parent);
+              const resolved = resolveNames(parent, sub);
               const status = parent?.status || sub.status || "SUBMITTED";
               const media = getSubmissionMedia(sub, resolved.assetProfile);
               const submitterName = isCleanDisplayName(sub.submittedBy?.name)
