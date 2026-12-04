@@ -81,11 +81,22 @@ export function pickDirectEtbFromRecord(
   if (!record) return 0;
 
   const explicitEtb = pickMonetaryAmount(
+    record.totalPayout,
+    record.payoutEtb,
+    record.payout,
+    record.lockedRate,
+    record.rateLockedEtb,
+    record.rateLocked,
+    record.earningsEtb,
+    record.earnings,
     record.totalAmount,
+    record.total,
     record.amount,
     record.price,
     record.rate,
-    record.rateLockedUsd
+    record.rateLockedUsd,
+    record.defaultRateEtb,
+    record.defaultRateUsd
   );
   if (explicitEtb > 0) return explicitEtb;
 
@@ -146,23 +157,58 @@ function hydrateTaskItem(
     (raw.taskId ? taskIndex.byId[raw.taskId] : undefined) ||
     (rawTitle ? taskIndex.byTitle[rawTitle.toLowerCase()] : undefined);
 
+  const rawObj = raw as Record<string, unknown>;
+  const rawUser =
+    (rawObj.user as Partial<UserResponseDto> & { fullName?: string; username?: string }) ||
+    (rawObj.creator as Partial<UserResponseDto> & { fullName?: string; username?: string }) ||
+    (rawObj.assignedTo as Partial<UserResponseDto> & { fullName?: string; username?: string }) ||
+    (rawObj.submittedBy as Partial<UserResponseDto> & { fullName?: string; username?: string });
+  const rawComp =
+    (rawObj.company as Partial<Company> & { name?: string }) ||
+    (rawObj.client as Partial<Company> & { name?: string });
+
   const companyId = safeString(
-    raw.companyId || parentTask?.companyId || parentTask?.company?.id
+    raw.companyId || rawComp?.id || parentTask?.companyId || parentTask?.company?.id
   ).trim();
   const company =
-    parentTask?.company || (companyId ? companiesMap[companyId] : undefined);
+    parentTask?.company ||
+    (companyId ? companiesMap[companyId] : undefined) ||
+    rawComp;
 
   const staffId = safeString(
     raw.staffId ||
+      rawObj.userId ||
+      rawObj.creatorId ||
+      rawObj.assignedToId ||
+      rawObj.submittedById ||
+      rawUser?.id ||
       parentTask?.assignedToId ||
       parentTask?.userId ||
       parentTask?.assignedTo?.id ||
       parentTask?.user?.id
   ).trim();
+
+  const rawEmailCandidate =
+    safeString(raw.staffEmail).trim() ||
+    safeString(rawUser?.email).trim() ||
+    safeString(parentTask?.assignedTo?.email).trim() ||
+    safeString(parentTask?.user?.email).trim();
+
+  const emailMatchedUser =
+    !staffId && rawEmailCandidate
+      ? Object.values(usersMap).find(
+          (u) =>
+            u?.email &&
+            u.email.trim().toLowerCase() === rawEmailCandidate.toLowerCase()
+        )
+      : undefined;
+
   const mappedStaff =
+    (staffId ? usersMap[staffId] : undefined) ||
+    emailMatchedUser ||
     parentTask?.assignedTo ||
     parentTask?.user ||
-    (staffId ? usersMap[staffId] : undefined) ||
+    rawUser ||
     (currentUser && (!staffId || currentUser.id === staffId)
       ? currentUser
       : undefined);
@@ -179,19 +225,27 @@ function hydrateTaskItem(
   const tier = parentTask?.tier || (tierId ? tiersMap[tierId] : undefined);
 
   const companyName = isCleanDisplayName(company?.companyName)
-    ? company.companyName.trim()
+    ? company.companyName!.trim()
+    : isCleanDisplayName((company as { name?: string } | undefined)?.name)
+    ? (company as { name: string }).name.trim()
     : isCleanDisplayName(raw.companyName)
     ? raw.companyName.trim()
     : "—";
 
-  const staffNameCandidate = isCleanDisplayName(mappedStaff?.name)
-    ? mappedStaff.name.trim()
+  const mappedStaffExt = mappedStaff as
+    | (Partial<UserResponseDto> & { fullName?: string; username?: string })
+    | undefined;
+  const staffNameCandidate = isCleanDisplayName(mappedStaffExt?.fullName)
+    ? mappedStaffExt!.fullName!.trim()
+    : isCleanDisplayName(mappedStaff?.name)
+    ? mappedStaff!.name!.trim()
+    : isCleanDisplayName(mappedStaffExt?.username)
+    ? mappedStaffExt!.username!.trim()
     : isCleanDisplayName(raw.staffName)
     ? raw.staffName.trim()
     : "";
   const staffEmail =
-    safeString(mappedStaff?.email).trim() ||
-    safeString(raw.staffEmail).trim();
+    safeString(mappedStaff?.email).trim() || rawEmailCandidate;
   const staffName = staffNameCandidate || staffEmail || "—";
 
   const serviceName = isCleanDisplayName(service?.name)
@@ -338,23 +392,69 @@ export function hydratePayrollData(
     );
   });
 
-  const hydratedTasks: HydratedPayrollTaskItem[] = Array.from(
+  // Fallback: if backend /payroll/current returned totals/groups without itemized tasks,
+  // hydrate from approved tasks in lookups.tasks so tables and breakdowns stay populated.
+  if (mergedRawByKey.size === 0 && Array.isArray(lookups.tasks)) {
+    lookups.tasks
+      .filter((t) => t && t.status === "APPROVED")
+      .forEach((t) => {
+        mergeIn({
+          taskId: t.id,
+          title: t.title,
+          companyId: t.companyId || t.company?.id,
+          staffId: t.assignedToId || t.userId || t.assignedTo?.id || t.user?.id,
+          serviceId: t.serviceId || t.service?.id,
+          tierId: t.tierId || t.tier?.id,
+          approvedAt: t.approvedAt || t.updatedAt,
+          status: t.status,
+        });
+      });
+  }
+
+  let hydratedTasks: HydratedPayrollTaskItem[] = Array.from(
     mergedRawByKey.values()
   ).map((item) => hydrateTaskItem(item, lookups, taskIndex, cycleEtbRateHint));
+
+  const rawTotalEtbHint = pickDirectEtbFromRecord(
+    rawPayroll as Record<string, unknown> | null,
+    cycleEtbRateHint
+  );
+  const initialTasksSum = hydratedTasks.reduce((acc, t) => acc + t.rateEtb, 0);
+  if (
+    hydratedTasks.length > 0 &&
+    initialTasksSum === 0 &&
+    rawTotalEtbHint > 0
+  ) {
+    const perTaskEtb =
+      Math.round((rawTotalEtbHint / hydratedTasks.length) * 100) / 100;
+    hydratedTasks = hydratedTasks.map((t) => ({
+      ...t,
+      rateEtb: perTaskEtb,
+      rateUsd: perTaskEtb,
+    }));
+  }
 
   // Hydrate or construct byStaff
   let byStaff: HydratedPayrollStaffGroup[] = [];
   if (rawByStaff.length > 0) {
     byStaff = rawByStaff.map((group) => {
       const gid = safeString(group.staffId).trim();
+      const gEmail = safeString(group.staffEmail).trim().toLowerCase();
       const userObj =
         (gid && usersMap[gid]) ||
+        (gEmail
+          ? Object.values(usersMap).find(
+              (u) => u?.email && u.email.trim().toLowerCase() === gEmail
+            )
+          : undefined) ||
         (currentUser && (!gid || currentUser.id === gid)
           ? currentUser
           : undefined);
       const groupTasks = hydratedTasks.filter((t) =>
         gid
           ? t.staffId === gid
+          : gEmail && t.staffEmail
+          ? t.staffEmail.trim().toLowerCase() === gEmail
           : isCleanDisplayName(group.staffName) &&
             t.staffName === group.staffName
       );
