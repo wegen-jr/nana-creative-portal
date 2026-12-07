@@ -531,17 +531,17 @@ export default function TaskSubmissionsPage() {
 
       {/* Desktop Table / Mobile & Tablet Cards */}
       <div className="bg-bg-surface rounded-2xl border border-border-subtle shadow-sm overflow-hidden transition-colors">
-        <div className="hidden lg:block overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[980px]">
+        <div className="hidden lg:block w-full max-w-full overflow-x-auto">
+          <table className="w-full text-left border-collapse">
             <thead className="sticky top-0 bg-bg-surface z-10 border-b border-border-subtle">
               <tr className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                <th className="py-4 px-6">Task &amp; Client</th>
-                <th className="py-4 px-6">Creator / Submitter</th>
-                <th className="py-4 px-6">Service Asset</th>
-                <th className="py-4 px-6">Submission Time</th>
-                <th className="py-4 px-6">Rate Locked</th>
-                <th className="py-4 px-6">Status</th>
-                <th className="py-4 px-6 text-right">Actions</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Task &amp; Client</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Creator / Submitter</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Service Asset</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Submission Time</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Rate Locked</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Status</th>
+                <th className="py-3.5 px-3.5 xl:px-5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-subtle text-xs">
@@ -596,7 +596,7 @@ export default function TaskSubmissionsPage() {
                         })
                       }
                     >
-                      <td className="py-4 px-6">
+                      <td className="py-3 px-3.5 xl:px-5">
                         <div className="min-w-0 max-w-xs space-y-1">
                           <p className="font-bold text-text-primary group-hover:text-brand-accent transition-colors truncate text-sm">
                             {safeString(parent?.title, "—")}
@@ -618,7 +618,7 @@ export default function TaskSubmissionsPage() {
                         </div>
                       </td>
 
-                      <td className="py-4 px-6 whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         <div className="min-w-0">
                           <span className="inline-flex items-center gap-1.5 font-medium text-text-primary">
                             <User className="w-3.5 h-3.5 text-gray-400" />
@@ -627,7 +627,7 @@ export default function TaskSubmissionsPage() {
                         </div>
                       </td>
 
-                      <td className="py-4 px-6 whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         {media.href ? (
                           <a
                             href={media.href}
@@ -660,18 +660,18 @@ export default function TaskSubmissionsPage() {
                         )}
                       </td>
 
-                      <td className="py-4 px-6 whitespace-nowrap text-gray-500 dark:text-gray-400 font-mono text-[11px]">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap text-gray-500 dark:text-gray-400 font-mono text-[11px]">
                         {safeDateTime(sub.createdAt)}
                       </td>
 
-                      <td className="py-4 px-6 whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono font-bold text-xs">
                           <Banknote className="w-3.5 h-3.5" />
                           <span>{formatEtb(resolved.rateEtb)}</span>
                         </span>
                       </td>
 
-                      <td className="py-4 px-6 whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         {status === "APPROVED" && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#0B3B24] text-[#8CC63F]">
                             APPROVED
@@ -694,7 +694,7 @@ export default function TaskSubmissionsPage() {
                         )}
                       </td>
 
-                      <td className="py-4 px-6 text-right whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 text-right whitespace-nowrap">
                         <div
                           className="inline-flex items-center gap-1.5"
                           onClick={(e) => e.stopPropagation()}

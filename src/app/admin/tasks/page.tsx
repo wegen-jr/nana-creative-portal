@@ -602,17 +602,17 @@ export default function TasksManagementPage() {
       {/* Desktop Table / Mobile & Tablet Cards */}
       <div className="bg-bg-surface rounded-2xl border border-border-subtle shadow-sm overflow-hidden transition-colors">
         {/* Desktop Data Table */}
-        <div className="hidden lg:block overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[950px]">
+        <div className="hidden lg:block w-full max-w-full overflow-x-auto">
+          <table className="w-full text-left border-collapse">
             <thead className="sticky top-0 bg-bg-surface z-10 border-b border-border-subtle">
               <tr className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                <th className="py-4 px-6">Task Title &amp; Deliverable</th>
-                <th className="py-4 px-6">Client Company</th>
-                <th className="py-4 px-6">Assigned Creator</th>
-                <th className="py-4 px-6">Posting Date / Deadline</th>
-                <th className="py-4 px-6">Locked Rate</th>
-                <th className="py-4 px-6">Status</th>
-                <th className="py-4 px-6 text-right">Actions</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Task Title &amp; Deliverable</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Client Company</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Assigned Creator</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Posting Date / Deadline</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Locked Rate</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Status</th>
+                <th className="py-3.5 px-3.5 xl:px-5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-subtle text-xs">
@@ -667,7 +667,7 @@ export default function TasksManagementPage() {
                       onClick={() => setSelectedTaskForReview(task)}
                     >
                       {/* Task Title */}
-                      <td className="py-4 px-6">
+                      <td className="py-3 px-3.5 xl:px-5">
                         <div className="flex items-center gap-3">
                           <button
                             type="button"
@@ -713,7 +713,7 @@ export default function TasksManagementPage() {
                       </td>
 
                       {/* Company Name */}
-                      <td className="py-4 px-6 whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1.5 font-semibold text-text-primary">
                           <Building2 className="w-3.5 h-3.5 text-gray-400" />
                           <span>{resolved.companyName}</span>
@@ -721,7 +721,7 @@ export default function TasksManagementPage() {
                       </td>
 
                       {/* Assigned Creator */}
-                      <td className="py-4 px-6 whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1.5 font-medium text-text-primary">
                           <User className="w-3.5 h-3.5 text-gray-400" />
                           <span>{resolved.assigneeName}</span>
@@ -729,7 +729,7 @@ export default function TasksManagementPage() {
                       </td>
 
                       {/* Posting Date / Deadline */}
-                      <td className="py-4 px-6 whitespace-nowrap text-gray-500 dark:text-gray-400">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap text-gray-500 dark:text-gray-400">
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-1.5 font-mono text-xs text-text-primary font-bold">
                             <Calendar className="w-3.5 h-3.5 text-brand-accent" />
@@ -745,7 +745,7 @@ export default function TasksManagementPage() {
                       </td>
 
                       {/* Locked Rate (ETB) */}
-                      <td className="py-4 px-6 whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono font-bold text-xs">
                           <Banknote className="w-3.5 h-3.5" />
                           <span>{formatEtb(resolved.rateEtb)}</span>
@@ -753,7 +753,7 @@ export default function TasksManagementPage() {
                       </td>
 
                       {/* Status */}
-                      <td className="py-4 px-6 whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         {status === "APPROVED" && (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#0B3B24] text-[#8CC63F]">
                             <CheckCircle2 className="w-3 h-3" />
@@ -780,7 +780,7 @@ export default function TasksManagementPage() {
                       </td>
 
                       {/* Actions */}
-                      <td className="py-4 px-6 text-right whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 text-right whitespace-nowrap">
                         <div
                           className="inline-flex items-center gap-1.5"
                           onClick={(e) => e.stopPropagation()}

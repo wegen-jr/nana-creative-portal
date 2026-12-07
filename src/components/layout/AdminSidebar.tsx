@@ -27,6 +27,7 @@ import {
   ClipboardCheck,
   Wallet,
   Settings,
+  Calendar,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -54,6 +55,11 @@ const NAV_SECTIONS: NavSection[] = [
   {
     label: "Operations",
     items: [
+      {
+        name: "Production Schedule",
+        href: "/admin/schedule",
+        icon: Calendar,
+      },
       {
         name: "Tasks",
         href: "/admin/tasks",

@@ -6,6 +6,7 @@ import {
   unwrapItem,
   unwrapList,
 } from "@/utils/apiHelpers";
+import { resolveUserFullName } from "@/utils/userNameHelpers";
 
 export function isAdminRole(role?: unknown): boolean {
   return typeof role === "string" && role.trim().toUpperCase() === "ADMIN";
@@ -175,13 +176,39 @@ export const authService = {
     let validId = pickFirstValidUuid(loginUser?.id, claims.id) || "";
     const resolvedEmail =
       loginUser?.email || claims.email || credentials.email;
-    let resolvedName = loginUser?.name || claims.name || "";
+    let resolvedName =
+      resolveUserFullName({ ...loginUser, email: resolvedEmail }) ||
+      resolveUserFullName({ ...claims, email: resolvedEmail }) ||
+      "";
     let resolvedRole = normalizeUserRole(
       loginUser?.role || claims.role || "USER"
     );
 
-    // Enrich missing UUID or display name from GET /user or GET /user/{id} without hitting /user/me
-    if (!isValidUuid(validId) && resolvedEmail) {
+    // Enrich missing UUID or real display name from GET /user/me first (works for all roles)
+    if (!isValidUuid(validId) || !resolvedName) {
+      try {
+        const meRes = await apiClient.get<unknown>("/user/me", {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const meProfile = unwrapProfilePayload(meRes.data);
+        if (meProfile) {
+          if (!isValidUuid(validId) && isValidUuid(meProfile.id)) {
+            validId = meProfile.id.trim();
+          }
+          const meName = resolveUserFullName({
+            ...meProfile,
+            email: meProfile.email || resolvedEmail,
+          });
+          if (!resolvedName && meName) resolvedName = meName;
+          if (meProfile.role) resolvedRole = normalizeUserRole(meProfile.role);
+        }
+      } catch {
+        // Fallback to /user directory or /user/{id} below
+      }
+    }
+
+    // Fallback: match against GET /user directory (Admin) or GET /user/{id}
+    if ((!isValidUuid(validId) || !resolvedName) && resolvedEmail) {
       try {
         const dirRes = await apiClient.get<unknown>("/user", {
           headers: { Authorization: `Bearer ${token}` },
@@ -189,33 +216,41 @@ export const authService = {
         const users = unwrapList<UserResponseDto>(dirRes.data);
         const match = users.find(
           (u) =>
-            u?.email &&
-            u.email.trim().toLowerCase() === resolvedEmail.trim().toLowerCase()
+            (isValidUuid(validId) && u?.id === validId) ||
+            (u?.email &&
+              u.email.trim().toLowerCase() ===
+                resolvedEmail.trim().toLowerCase())
         );
         if (match) {
-          if (isValidUuid(match.id)) validId = match.id.trim();
-          if (!resolvedName && match.name) resolvedName = match.name;
+          if (!isValidUuid(validId) && isValidUuid(match.id)) {
+            validId = match.id.trim();
+          }
+          const matchName = resolveUserFullName(match);
+          if (!resolvedName && matchName) resolvedName = matchName;
           if (match.role) resolvedRole = normalizeUserRole(match.role);
         }
       } catch {
-        // Non-admin users may not have permission to list /user; keep JWT claims
+        // Non-admin users may not have permission to list /user
       }
-    } else if (isValidUuid(validId) && !resolvedName) {
+    }
+
+    if (isValidUuid(validId) && !resolvedName) {
       try {
         const userRes = await apiClient.get<unknown>(`/user/${validId}`, {
           headers: { Authorization: `Bearer ${token}` },
         });
         const profile = unwrapProfilePayload(userRes.data);
-        if (profile?.name) resolvedName = profile.name;
+        const profileName = resolveUserFullName(profile);
+        if (profileName) resolvedName = profileName;
         if (profile?.role) resolvedRole = normalizeUserRole(profile.role);
       } catch {
-        // Keep JWT claims if single-user lookup is unavailable
+        // Keep resolved claims if single-user lookup is unavailable
       }
     }
 
     const mergedProfile: UserResponseDto = {
       id: validId,
-      name: resolvedName || resolvedEmail.split("@")[0] || "",
+      name: resolvedName,
       email: resolvedEmail,
       role: resolvedRole,
       createdAt: loginUser?.createdAt || new Date().toISOString(),
@@ -260,46 +295,78 @@ export const authService = {
     const claims = decodeJwtClaims(token);
     const stored = this.getStoredUser();
 
-    if (stored) {
-      const patchedId = pickFirstValidUuid(stored.id, claims?.id) || "";
-      const patched: UserResponseDto = {
-        ...stored,
-        id: patchedId,
-        email: stored.email || claims?.email || "",
-        name:
-          stored.name ||
-          claims?.name ||
-          (stored.email || claims?.email || "").split("@")[0] ||
-          "",
-        role: normalizeUserRole(stored.role || claims?.role),
-      };
-      if (
-        patched.id !== stored.id ||
-        patched.role !== stored.role ||
-        patched.name !== stored.name
-      ) {
-        if (typeof window !== "undefined") {
-          localStorage.setItem(USER_DATA_KEY, JSON.stringify(patched));
+    const baseEmail = stored?.email || claims?.email || "";
+    let resolvedId = pickFirstValidUuid(stored?.id, claims?.id) || "";
+    let resolvedName =
+      resolveUserFullName({ ...stored, email: baseEmail }) ||
+      resolveUserFullName({ ...claims, email: baseEmail }) ||
+      "";
+    let resolvedRole = normalizeUserRole(stored?.role || claims?.role);
+
+    // Hydrate real name or UUID from GET /user/me if missing or previously cached as email handle
+    if (!resolvedName || !isValidUuid(resolvedId)) {
+      try {
+        const meRes = await apiClient.get<unknown>("/user/me");
+        const meProfile = unwrapProfilePayload(meRes.data);
+        if (meProfile) {
+          if (!isValidUuid(resolvedId) && isValidUuid(meProfile.id)) {
+            resolvedId = meProfile.id.trim();
+          }
+          const meName = resolveUserFullName({
+            ...meProfile,
+            email: meProfile.email || baseEmail,
+          });
+          if (meName) resolvedName = meName;
+          if (meProfile.role) resolvedRole = normalizeUserRole(meProfile.role);
         }
+      } catch {
+        // Fallback to /user directory lookup for admins
       }
-      return patched;
     }
 
-    if (!claims) return null;
+    if (!resolvedName && baseEmail) {
+      try {
+        const dirRes = await apiClient.get<unknown>("/user");
+        const users = unwrapList<UserResponseDto>(dirRes.data);
+        const match = users.find(
+          (u) =>
+            (isValidUuid(resolvedId) && u?.id === resolvedId) ||
+            (u?.email &&
+              u.email.trim().toLowerCase() === baseEmail.trim().toLowerCase())
+        );
+        if (match) {
+          if (!isValidUuid(resolvedId) && isValidUuid(match.id)) {
+            resolvedId = match.id.trim();
+          }
+          const matchName = resolveUserFullName(match);
+          if (matchName) resolvedName = matchName;
+          if (match.role) resolvedRole = normalizeUserRole(match.role);
+        }
+      } catch {
+        // Non-admin users may not have permission to list /user
+      }
+    }
 
-    const fallbackProfile: UserResponseDto = {
-      id: claims.id || "",
-      name: claims.name || claims.email?.split("@")[0] || "",
-      email: claims.email || "",
-      role: normalizeUserRole(claims.role),
-      createdAt: "",
-      updatedAt: "",
+    const profile: UserResponseDto = {
+      id: resolvedId,
+      name: resolvedName,
+      email: baseEmail,
+      role: resolvedRole,
+      createdAt: stored?.createdAt || "",
+      updatedAt: stored?.updatedAt || "",
     };
 
-    if (typeof window !== "undefined") {
-      localStorage.setItem(USER_DATA_KEY, JSON.stringify(fallbackProfile));
+    if (
+      typeof window !== "undefined" &&
+      (!stored ||
+        stored.id !== profile.id ||
+        stored.name !== profile.name ||
+        stored.role !== profile.role)
+    ) {
+      localStorage.setItem(USER_DATA_KEY, JSON.stringify(profile));
     }
-    return fallbackProfile;
+
+    return profile;
   },
 
   /**

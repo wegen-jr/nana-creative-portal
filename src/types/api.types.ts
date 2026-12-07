@@ -550,3 +550,75 @@ export interface PayrollCycle {
   createdAt?: string;
 }
 
+// ==========================================
+// Production Scheduling (/schedule-video)
+// ==========================================
+
+export type ScheduleTimeSlot = "Morning" | "Afternoon";
+
+export type ScheduleCity = "Dire Dawa" | "Addis Ababa";
+
+export type ScheduleStatus =
+  | "Scheduled"
+  | "Confirmed"
+  | "Shot / Raw Uploaded"
+  | "Rescheduled";
+
+export interface ScheduleCrewMember {
+  id: string;
+  name: string;
+  email?: string;
+  role?: string;
+}
+
+export interface ScheduleVideo {
+  id: string | number;
+  clientName: string;
+  companyId?: string;
+  videoCount: number;
+  date: string; // ISO 8601 date string
+  timeSlot: string; // e.g. "Morning (2:00 - 6:00 LT)" or "Morning" | "Afternoon"
+  exactTime: string; // e.g. "2:30 LT" or "10:30"
+  city: string; // "Dire Dawa" | "Addis Ababa"
+  location: string;
+  status?: ScheduleStatus | string;
+  notes?: string;
+  assignedCrew?: (ScheduleCrewMember | Record<string, unknown> | string)[];
+  assignedCrewIds?: string[];
+  crew?: (ScheduleCrewMember | Record<string, unknown> | string)[];
+  crewIds?: string[];
+  userIds?: string[];
+  assignedUserIds?: string[];
+  users?: (ScheduleCrewMember | Record<string, unknown> | string)[];
+  confirmedBy?: string[];
+  confirmedUserIds?: string[];
+  confirmedCrewIds?: string[];
+  crewConfirmed?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CreateScheduleVideoDto {
+  clientName: string;
+  videoCount: number;
+  date: string;
+  timeSlot: string;
+  exactTime: string;
+  city: string;
+  location: string;
+  status?: ScheduleStatus | string;
+  notes?: string;
+  assignedCrew?: ScheduleCrewMember[];
+  assignedCrewIds?: string[];
+  crew?: ScheduleCrewMember[];
+  crewIds?: string[];
+  userIds?: string[];
+  assignedUserIds?: string[];
+  confirmedBy?: string[];
+  confirmedUserIds?: string[];
+  crewConfirmed?: boolean;
+}
+
+export type UpdateScheduleVideoDto = Partial<CreateScheduleVideoDto>;
+
+

@@ -19,6 +19,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Send,
+  Calendar,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
@@ -55,6 +56,11 @@ export default function WorkspaceSidebar() {
       name: "Overview",
       href: "/workspace",
       icon: LayoutDashboard,
+    },
+    {
+      name: "Production Schedule",
+      href: "/workspace/schedule",
+      icon: Calendar,
     },
     {
       name: "My Tasks",

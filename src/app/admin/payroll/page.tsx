@@ -620,18 +620,18 @@ export default function PayrollPage() {
             </div>
 
             {/* Desktop Table */}
-            <div className="hidden lg:block overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[820px]">
+            <div className="hidden lg:block w-full max-w-full overflow-x-auto">
+              <table className="w-full text-left border-collapse">
                 <thead className="bg-bg-surface border-b border-border-subtle text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                   <tr>
-                    <th className="py-3.5 px-6">Task &amp; Service</th>
-                    <th className="py-3.5 px-6">Client Company</th>
-                    <th className="py-3.5 px-6">Creator</th>
-                    <th className="py-3.5 px-6">Approved Date</th>
-                    <th className="py-3.5 px-6 text-right">
+                    <th className="py-3.5 px-3.5 xl:px-5">Task &amp; Service</th>
+                    <th className="py-3.5 px-3.5 xl:px-5">Client Company</th>
+                    <th className="py-3.5 px-3.5 xl:px-5">Creator</th>
+                    <th className="py-3.5 px-3.5 xl:px-5">Approved Date</th>
+                    <th className="py-3.5 px-3.5 xl:px-5 text-right">
                       Locked Rate (ETB)
                     </th>
-                    <th className="py-3.5 px-6 text-right">Action</th>
+                    <th className="py-3.5 px-3.5 xl:px-5 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle text-xs">
@@ -658,7 +658,7 @@ export default function PayrollPage() {
                         }
                         className="hover:bg-border-subtle/30 transition-colors cursor-pointer"
                       >
-                        <td className="py-3.5 px-6">
+                        <td className="py-3 px-3.5 xl:px-5">
                           <div className="space-y-1 max-w-xs">
                             <p className="font-bold text-text-primary truncate">
                               {t.title}
@@ -673,10 +673,10 @@ export default function PayrollPage() {
                             )}
                           </div>
                         </td>
-                        <td className="py-3.5 px-6 whitespace-nowrap text-gray-600 dark:text-gray-300 font-medium">
+                        <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap text-gray-600 dark:text-gray-300 font-medium">
                           {t.companyName}
                         </td>
-                        <td className="py-3.5 px-6 whitespace-nowrap">
+                        <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                           <div className="min-w-0">
                             <p className="text-text-primary font-semibold">
                               {t.staffName}
@@ -688,14 +688,14 @@ export default function PayrollPage() {
                             )}
                           </div>
                         </td>
-                        <td className="py-3.5 px-6 whitespace-nowrap font-mono text-gray-400">
+                        <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap font-mono text-gray-400">
                           {safeDate(t.approvedAt)}
                         </td>
-                        <td className="py-3.5 px-6 text-right whitespace-nowrap font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                        <td className="py-3 px-3.5 xl:px-5 text-right whitespace-nowrap font-mono font-bold text-emerald-600 dark:text-emerald-400">
                           {formatEtb(t.rateEtb)}
                         </td>
                         <td
-                          className="py-3.5 px-6 text-right whitespace-nowrap"
+                          className="py-3 px-3.5 xl:px-5 text-right whitespace-nowrap"
                           onClick={(e) => e.stopPropagation()}
                         >
                           <button

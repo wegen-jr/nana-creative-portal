@@ -347,17 +347,17 @@ export default function MySubmissionsPage() {
       {/* Submissions Table (Desktop) & Stacked Cards (Mobile/Tablet) */}
       <div className="bg-bg-surface rounded-2xl border border-border-subtle shadow-sm overflow-hidden transition-colors">
         {/* Desktop Data Table */}
-        <div className="hidden lg:block overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[980px]">
+        <div className="hidden lg:block w-full max-w-full overflow-x-auto">
+          <table className="w-full text-left border-collapse">
             <thead className="sticky top-0 bg-bg-surface z-10 border-b border-border-subtle">
               <tr className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                <th className="py-4 px-6">Task &amp; Client</th>
-                <th className="py-4 px-6">Deliverable Media</th>
-                <th className="py-4 px-6">Submitted</th>
-                <th className="py-4 px-6">Locked Rate</th>
-                <th className="py-4 px-6">Admin Revision Notes</th>
-                <th className="py-4 px-6">Status</th>
-                <th className="py-4 px-6 text-right">Action</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Task &amp; Client</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Deliverable Media</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Submitted</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Locked Rate</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Admin Revision Notes</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Status</th>
+                <th className="py-3.5 px-3.5 xl:px-5 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-subtle text-xs">
@@ -424,7 +424,7 @@ export default function MySubmissionsPage() {
                       }
                       className="hover:bg-border-subtle/25 transition-colors group cursor-pointer"
                     >
-                      <td className="py-4 px-6">
+                      <td className="py-3 px-3.5 xl:px-5">
                         <div className="min-w-0 max-w-xs space-y-1">
                           <div className="flex items-center gap-2">
                             <span className="px-1.5 py-0.5 rounded bg-bg-app border border-border-subtle font-mono text-[10px] font-bold text-gray-500 shrink-0">
@@ -452,7 +452,7 @@ export default function MySubmissionsPage() {
                         </div>
                       </td>
 
-                      <td className="py-4 px-6 whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         {media.href ? (
                           <a
                             href={media.href}
@@ -482,18 +482,18 @@ export default function MySubmissionsPage() {
                         )}
                       </td>
 
-                      <td className="py-4 px-6 whitespace-nowrap text-gray-500 dark:text-gray-400 font-mono text-[11px]">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap text-gray-500 dark:text-gray-400 font-mono text-[11px]">
                         {safeDateTime(sub.createdAt)}
                       </td>
 
-                      <td className="py-4 px-6 whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono font-bold text-xs">
                           <Banknote className="w-3.5 h-3.5" />
                           <span>{formatEtb(info?.rateEtb ?? 0)}</span>
                         </span>
                       </td>
 
-                      <td className="py-4 px-6 max-w-xs">
+                      <td className="py-3 px-3.5 xl:px-5 max-w-xs">
                         {sub.adminFeedback ? (
                           <p className="text-xs text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/25 px-2.5 py-1.5 rounded-lg line-clamp-2">
                             {sub.adminFeedback}
@@ -507,7 +507,7 @@ export default function MySubmissionsPage() {
                         )}
                       </td>
 
-                      <td className="py-4 px-6 whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         <span
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold ${statusMeta.pillClass}`}
                         >
@@ -516,7 +516,7 @@ export default function MySubmissionsPage() {
                       </td>
 
                       <td
-                        className="py-4 px-6 text-right whitespace-nowrap"
+                        className="py-3 px-3.5 xl:px-5 text-right whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="inline-flex items-center justify-end gap-2">

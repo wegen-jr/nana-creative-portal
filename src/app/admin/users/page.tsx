@@ -314,14 +314,14 @@ export default function UserManagementPage() {
 
       {/* Desktop Data Table + Mobile/Tablet Stacked Cards */}
       <div className="bg-bg-surface rounded-2xl border border-border-subtle shadow-sm overflow-hidden transition-colors">
-        <div className="hidden lg:block overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[640px]">
+        <div className="hidden lg:block w-full max-w-full overflow-x-auto">
+          <table className="w-full text-left border-collapse">
             <thead className="sticky top-0 bg-bg-surface z-10 border-b border-border-subtle">
               <tr className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                <th className="py-4 px-6">User Account</th>
-                <th className="py-4 px-6">Role</th>
-                <th className="py-4 px-6">Date Registered</th>
-                <th className="py-4 px-6 text-right">Actions</th>
+                <th className="py-3.5 px-4 xl:px-5">User Account</th>
+                <th className="py-3.5 px-4 xl:px-5">Role</th>
+                <th className="py-3.5 px-4 xl:px-5">Date Registered</th>
+                <th className="py-3.5 px-4 xl:px-5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-subtle text-xs">

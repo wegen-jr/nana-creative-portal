@@ -236,16 +236,16 @@ export default function MyAssignedTasksPage() {
       {/* Tasks Table (Desktop) & Stacked Cards (Mobile/Tablet) */}
       <div className="bg-bg-surface rounded-2xl border border-border-subtle shadow-sm overflow-hidden transition-colors">
         {/* Desktop Data Table */}
-        <div className="hidden lg:block overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[920px]">
+        <div className="hidden lg:block w-full max-w-full overflow-x-auto">
+          <table className="w-full text-left border-collapse">
             <thead className="sticky top-0 bg-bg-surface z-10 border-b border-border-subtle">
               <tr className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                <th className="py-4 px-6">Task &amp; Service Tier</th>
-                <th className="py-4 px-6">Client Company</th>
-                <th className="py-4 px-6">Deadline &amp; Posting</th>
-                <th className="py-4 px-6">Locked Rate</th>
-                <th className="py-4 px-6">Status</th>
-                <th className="py-4 px-6 text-right">Action</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Task &amp; Service Tier</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Client Company</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Deadline &amp; Posting</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Locked Rate</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Status</th>
+                <th className="py-3.5 px-3.5 xl:px-5 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-subtle text-xs">
@@ -298,7 +298,7 @@ export default function MyAssignedTasksPage() {
                       onClick={() => openDetailsDrawer({ task })}
                       className="hover:bg-border-subtle/25 transition-colors group cursor-pointer"
                     >
-                      <td className="py-4 px-6">
+                      <td className="py-3 px-3.5 xl:px-5">
                         <div className="min-w-0 max-w-sm space-y-1">
                           <div className="flex items-center gap-2">
                             {task.isUrgent && (
@@ -331,14 +331,14 @@ export default function MyAssignedTasksPage() {
                         </div>
                       </td>
 
-                      <td className="py-4 px-6 whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1.5 font-semibold text-text-primary">
                           <Building2 className="w-3.5 h-3.5 text-brand-accent shrink-0" />
                           <span>{info.companyName}</span>
                         </span>
                       </td>
 
-                      <td className="py-4 px-6 whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         <div className="space-y-0.5">
                           <div
                             className={`flex items-center gap-1.5 font-mono text-xs font-bold ${
@@ -356,14 +356,14 @@ export default function MyAssignedTasksPage() {
                         </div>
                       </td>
 
-                      <td className="py-4 px-6 whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono font-bold text-xs">
                           <Banknote className="w-3.5 h-3.5" />
                           <span>{formatEtb(info.rateEtb)}</span>
                         </span>
                       </td>
 
-                      <td className="py-4 px-6 whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         <span
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold ${statusMeta.pillClass}`}
                         >
@@ -381,7 +381,7 @@ export default function MyAssignedTasksPage() {
                       </td>
 
                       <td
-                        className="py-4 px-6 text-right whitespace-nowrap"
+                        className="py-3 px-3.5 xl:px-5 text-right whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="inline-flex items-center gap-1.5">

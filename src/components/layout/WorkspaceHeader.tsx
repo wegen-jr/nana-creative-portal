@@ -4,9 +4,14 @@ import { usePathname } from "next/navigation";
 import { Send } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
+import {
+  resolveUserFullName,
+  resolveUserInitials,
+} from "@/utils/userNameHelpers";
 
 const BREADCRUMB_MAP: Record<string, string> = {
   "/workspace": "Overview",
+  "/workspace/schedule": "Production Schedule",
   "/workspace/tasks": "My Tasks",
   "/workspace/submissions": "My Submissions",
   "/workspace/earnings": "My Earnings",
@@ -18,15 +23,8 @@ export default function WorkspaceHeader() {
   const { openSubmitDrawer } = useWorkspace();
 
   const currentSection = BREADCRUMB_MAP[pathname] || "Creator Workspace";
-  const userInitials = user?.name
-    ? user.name
-        .split(" ")
-        .filter(Boolean)
-        .map((n) => n[0])
-        .join("")
-        .toUpperCase()
-        .slice(0, 2)
-    : "NC";
+  const displayName = resolveUserFullName(user);
+  const userInitials = resolveUserInitials(user);
 
   const roleBadge = user?.role ? user.role.toUpperCase() : "";
 
@@ -63,7 +61,7 @@ export default function WorkspaceHeader() {
 
           <div className="text-left min-w-0">
             <p className="text-xs font-bold text-text-primary leading-tight truncate">
-              {user?.name || user?.email || "—"}
+              {displayName || user?.email || "—"}
             </p>
             <div className="flex items-center gap-1.5 mt-0.5">
               {roleBadge && (

@@ -370,16 +370,16 @@ export default function CompaniesManagementPage() {
 
       {/* Directory Table (Desktop) / Cards (Mobile & Tablet) */}
       <div className="bg-bg-surface rounded-2xl border border-border-subtle shadow-sm overflow-hidden transition-colors">
-        <div className="hidden lg:block overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[850px]">
+        <div className="hidden lg:block w-full max-w-full overflow-x-auto">
+          <table className="w-full text-left border-collapse">
             <thead className="sticky top-0 bg-bg-surface z-10 border-b border-border-subtle">
               <tr className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                <th className="py-4 px-6">Company Entity</th>
-                <th className="py-4 px-6">Management Contact</th>
-                <th className="py-4 px-6">Registration Date</th>
-                <th className="py-4 px-6">Account Status</th>
-                <th className="py-4 px-6">Logo / Document</th>
-                <th className="py-4 px-6 text-right">Actions</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Company Entity</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Management Contact</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Registration Date</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Account Status</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Logo / Document</th>
+                <th className="py-3.5 px-3.5 xl:px-5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-subtle text-xs">
@@ -443,7 +443,7 @@ export default function CompaniesManagementPage() {
                       key={company.id}
                       className="hover:bg-border-subtle/30 transition-colors group"
                     >
-                      <td className="py-4 px-6">
+                      <td className="py-3 px-3.5 xl:px-5">
                         <div className="flex items-center gap-3.5">
                           <div className="relative w-11 h-11 rounded-xl bg-brand-primary text-brand-accent font-extrabold text-sm flex items-center justify-center ring-1 ring-border-subtle overflow-hidden shrink-0 shadow-sm">
                             {docIsImage && company.documentUrl ? (
@@ -470,7 +470,7 @@ export default function CompaniesManagementPage() {
                         </div>
                       </td>
 
-                      <td className="py-4 px-6 whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         <div className="space-y-1">
                           <div className="flex items-center gap-1.5 font-medium text-text-primary">
                             <User className="w-3.5 h-3.5 text-gray-400" />
@@ -492,14 +492,14 @@ export default function CompaniesManagementPage() {
                         </div>
                       </td>
 
-                      <td className="py-4 px-6 whitespace-nowrap text-gray-500 dark:text-gray-400">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap text-gray-500 dark:text-gray-400">
                         <div className="flex items-center gap-1.5">
                           <Calendar className="w-3.5 h-3.5 text-gray-400" />
                           <span>{safeDate(company.date)}</span>
                         </div>
                       </td>
 
-                      <td className="py-4 px-6 whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         <div className="flex flex-col gap-1 items-start">
                           {company.tierName ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-brand-primary text-brand-accent shadow-sm">
@@ -514,7 +514,7 @@ export default function CompaniesManagementPage() {
                         </div>
                       </td>
 
-                      <td className="py-4 px-6 whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         {company.documentUrl ? (
                           <a
                             href={company.documentUrl}
@@ -533,7 +533,7 @@ export default function CompaniesManagementPage() {
                         )}
                       </td>
 
-                      <td className="py-4 px-6 text-right whitespace-nowrap">
+                      <td className="py-3 px-3.5 xl:px-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"

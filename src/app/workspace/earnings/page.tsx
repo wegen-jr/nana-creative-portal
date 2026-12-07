@@ -280,15 +280,15 @@ export default function MyEarningsPage() {
         </div>
 
         {/* Desktop Table */}
-        <div className="hidden lg:block overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[920px]">
+        <div className="hidden lg:block w-full max-w-full overflow-x-auto">
+          <table className="w-full text-left border-collapse">
             <thead className="bg-bg-surface border-b border-border-subtle">
               <tr className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                <th className="py-4 px-6">Deliverable &amp; Client</th>
-                <th className="py-4 px-6">Service Department &amp; Tier</th>
-                <th className="py-4 px-6">Approved</th>
-                <th className="py-4 px-6 text-right">Locked Payout (ETB)</th>
-                <th className="py-4 px-6 text-right">Action</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Deliverable &amp; Client</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Service Department &amp; Tier</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Approved</th>
+                <th className="py-3.5 px-3.5 xl:px-5 text-right">Locked Payout (ETB)</th>
+                <th className="py-3.5 px-3.5 xl:px-5 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-subtle text-xs">
@@ -331,7 +331,7 @@ export default function MyEarningsPage() {
                     }
                     className="hover:bg-border-subtle/25 transition-colors group cursor-pointer"
                   >
-                    <td className="py-4 px-6">
+                    <td className="py-3 px-3.5 xl:px-5">
                       <p className="font-bold text-text-primary group-hover:text-brand-accent transition-colors text-sm truncate max-w-xs">
                         {item.title}
                       </p>
@@ -341,7 +341,7 @@ export default function MyEarningsPage() {
                       </p>
                     </td>
 
-                    <td className="py-4 px-6">
+                    <td className="py-3 px-3.5 xl:px-5">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {item.serviceName !== "—" && (
                           <span
@@ -357,7 +357,7 @@ export default function MyEarningsPage() {
                       </div>
                     </td>
 
-                    <td className="py-4 px-6 whitespace-nowrap text-gray-500 dark:text-gray-400 font-mono text-[11px]">
+                    <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap text-gray-500 dark:text-gray-400 font-mono text-[11px]">
                       {item.approvedAt ? (
                         <span className="inline-flex items-center gap-1">
                           <Calendar className="w-3.5 h-3.5 opacity-70" />
@@ -368,7 +368,7 @@ export default function MyEarningsPage() {
                       )}
                     </td>
 
-                    <td className="py-4 px-6 text-right whitespace-nowrap">
+                    <td className="py-3 px-3.5 xl:px-5 text-right whitespace-nowrap">
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono font-bold text-xs">
                         <Banknote className="w-3.5 h-3.5" />
                         <span>{formatEtb(item.rateEtb)}</span>
@@ -376,7 +376,7 @@ export default function MyEarningsPage() {
                     </td>
 
                     <td
-                      className="py-4 px-6 text-right whitespace-nowrap"
+                      className="py-3 px-3.5 xl:px-5 text-right whitespace-nowrap"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <button

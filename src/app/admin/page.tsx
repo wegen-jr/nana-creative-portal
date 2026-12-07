@@ -15,8 +15,11 @@ import {
   ChevronRight,
   User,
   AlertCircle,
+  Calendar,
 } from "lucide-react";
 import AnimatedCounter from "@/components/dashboard/AnimatedCounter";
+import GreetingHero from "@/components/dashboard/GreetingHero";
+import { useAuth } from "@/hooks/useAuth";
 import {
   Company,
   ContactRequest,
@@ -49,6 +52,7 @@ import {
 import { hydratePayrollData } from "@/utils/payrollHydration";
 
 export default function AdminOverviewPage() {
+  const { user } = useAuth();
   const toast = useToast();
   const mountedRef = useRef(true);
 
@@ -226,47 +230,29 @@ export default function AdminOverviewPage() {
 
   return (
     <div className="max-w-7xl mx-auto space-y-8 sm:space-y-10">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1.5">
-            <span className="w-2 h-2 rounded-full bg-brand-accent animate-pulse" />
-            <span className="text-[11px] font-bold tracking-widest uppercase text-brand-primary dark:text-brand-accent font-mono">
-              Executive Command Center
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-text-primary tracking-tight">
-            Operations &amp; Agency Overview
-          </h1>
-          <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-xl">
-            Live pulse across active production tasks, deliverable submissions, partner accounts, and financial payroll status.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={handleRefresh}
-            disabled={isRefreshing}
-            className="p-3 rounded-2xl border border-border-subtle bg-bg-surface text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-all flex items-center gap-2 text-xs font-bold cursor-pointer disabled:opacity-50 min-h-[44px] shadow-sm"
-            title="Refresh live metrics"
-          >
-            <RefreshCw
-              className={`w-4 h-4 ${isRefreshing ? "animate-spin text-brand-accent" : ""}`}
-            />
-            <span className="hidden sm:inline">Refresh</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsCreateTaskOpen(true)}
-            className="px-5 py-3 rounded-2xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary font-bold text-xs tracking-wide shadow-md hover:shadow-lg transition-all duration-300 flex items-center gap-2 cursor-pointer hover:-translate-y-0.5 min-h-[44px]"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Schedule Task</span>
-          </button>
-        </div>
-      </div>
+      {/* Luxury Greeting Hero */}
+      <GreetingHero
+        user={user}
+        roleBadge="Executive Command"
+        subtitle="Live pulse across active production tasks, deliverable submissions, partner accounts, and financial payroll status."
+        summaryPills={[
+          {
+            label: "Pending Review",
+            value: readyForReviewCount,
+            tone: readyForReviewCount > 0 ? "amber" : "default",
+          },
+          {
+            label: "Active Pipeline",
+            value: activeTasksCount,
+            tone: "emerald",
+          },
+        ]}
+        isRefreshing={isRefreshing}
+        onRefresh={handleRefresh}
+        primaryActionLabel="+ Schedule Shoot"
+        primaryActionIcon={<Calendar className="w-4 h-4" />}
+        primaryActionHref="/admin/schedule"
+      />
 
       {/* Non-blocking Error Banner */}
       {loadError && (

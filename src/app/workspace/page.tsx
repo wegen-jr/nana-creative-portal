@@ -25,6 +25,7 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import AnimatedCounter from "@/components/dashboard/AnimatedCounter";
+import GreetingHero from "@/components/dashboard/GreetingHero";
 import { formatEtb, safeDateTime, safeString } from "@/utils/apiHelpers";
 import {
   getLatestRevisionFeedback,
@@ -51,11 +52,6 @@ export default function WorkspaceOverviewPage() {
     openSubmitDrawer,
     openDetailsDrawer,
   } = useWorkspace();
-
-  const firstName =
-    safeString(user?.name).trim().split(" ").filter(Boolean)[0] ||
-    safeString(user?.email).trim().split("@")[0] ||
-    "";
 
   // Prioritize active tasks needing action: Revision -> Pending -> Submitted
   const activeTasks = [...tasks]
@@ -96,49 +92,33 @@ export default function WorkspaceOverviewPage() {
 
   return (
     <div className="max-w-7xl mx-auto space-y-8 sm:space-y-10">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1.5">
-            <span className="w-2 h-2 rounded-full bg-brand-accent animate-pulse" />
-            <span className="text-[11px] font-bold tracking-widest uppercase text-brand-primary dark:text-brand-accent font-mono">
-              Workspace Overview
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-text-primary tracking-tight">
-            {firstName ? `Welcome back, ${firstName}` : "Welcome back"}
-          </h1>
-          <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-xl">
-            Track your assigned creative tasks, deliver final edits or documents, respond to revision requests, and monitor approved payouts.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => void refreshWorkspace(true)}
-            disabled={isRefreshing}
-            className="p-3 rounded-2xl border border-border-subtle bg-bg-surface text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-all flex items-center gap-2 text-xs font-bold cursor-pointer disabled:opacity-50 min-h-[44px] shadow-sm"
-            title="Refresh workspace"
-          >
-            <RefreshCw
-              className={`w-4 h-4 ${
-                isRefreshing ? "animate-spin text-brand-accent" : ""
-              }`}
-            />
-            <span className="hidden sm:inline">Refresh</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openSubmitDrawer({ focusForm: true })}
-            className="px-5 py-3 rounded-2xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary font-bold text-xs tracking-wide shadow-md hover:shadow-lg transition-all duration-300 flex items-center gap-2 cursor-pointer hover:-translate-y-0.5 min-h-[44px]"
-          >
-            <Send className="w-4 h-4" />
-            <span>Submit Deliverable</span>
-          </button>
-        </div>
-      </div>
+      {/* Luxury Greeting Hero */}
+      <GreetingHero
+        user={user}
+        roleBadge="Creative Workspace"
+        subtitle="Track your assigned creative tasks, deliver final edits or documents, respond to revision requests, and monitor approved payouts."
+        summaryPills={[
+          {
+            label: "Active Tasks",
+            value: metrics.assignedCount - metrics.approvedCount,
+            tone: "emerald",
+          },
+          ...(metrics.revisionNeededCount > 0
+            ? [
+                {
+                  label: "Revisions",
+                  value: metrics.revisionNeededCount,
+                  tone: "amber" as const,
+                },
+              ]
+            : []),
+        ]}
+        isRefreshing={isRefreshing}
+        onRefresh={() => void refreshWorkspace(true)}
+        primaryActionLabel="Submit Deliverable"
+        primaryActionIcon={<Send className="w-4 h-4" />}
+        onPrimaryAction={() => openSubmitDrawer({ focusForm: true })}
+      />
 
       {/* Non-blocking Error Banner */}
       {loadError && (

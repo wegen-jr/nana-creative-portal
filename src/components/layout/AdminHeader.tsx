@@ -2,9 +2,14 @@
 
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
+import {
+  resolveUserFullName,
+  resolveUserInitials,
+} from "@/utils/userNameHelpers";
 
 const BREADCRUMB_MAP: Record<string, string> = {
   "/admin": "Overview",
+  "/admin/schedule": "Production Schedule",
   "/admin/tasks": "Tasks Management",
   "/admin/task-submissions": "Task Submissions",
   "/admin/payroll": "Payroll (10th-of-Month)",
@@ -24,15 +29,8 @@ export default function AdminHeader() {
   const { user } = useAuth();
 
   const currentSection = BREADCRUMB_MAP[pathname] || "Dashboard";
-  const userInitials = user?.name
-    ? user.name
-        .split(" ")
-        .filter(Boolean)
-        .map((n) => n[0])
-        .join("")
-        .toUpperCase()
-        .slice(0, 2)
-    : "NC";
+  const displayName = resolveUserFullName(user);
+  const userInitials = resolveUserInitials(user);
 
   return (
     <header className="hidden lg:flex sticky top-0 z-20 h-16 bg-bg-surface border-b border-border-subtle px-6 sm:px-8 items-center justify-between transition-colors shadow-sm">
@@ -56,7 +54,7 @@ export default function AdminHeader() {
 
           <div className="text-left hidden sm:block min-w-0">
             <p className="text-xs font-bold text-text-primary leading-tight truncate">
-              {user?.name || user?.email || "—"}
+              {displayName || user?.email || "—"}
             </p>
             <div className="flex items-center gap-1.5 mt-0.5">
               {user?.role && (
