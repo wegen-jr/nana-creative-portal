@@ -8,6 +8,7 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  Download,
   ExternalLink,
   FileImage,
   FileSpreadsheet,
@@ -617,10 +618,20 @@ export default function DeliverableDetailsDrawer({
                       href={media.href}
                       target="_blank"
                       rel="noopener noreferrer"
+                      download={media.isFile ? media.downloadName : undefined}
                       className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 shrink-0"
                     >
-                      <span>Open Deliverable</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
+                      {media.isFile ? (
+                        <>
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Download File</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Open Video Link</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </>
+                      )}
                     </a>
                   </div>
                 </div>

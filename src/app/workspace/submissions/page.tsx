@@ -16,6 +16,7 @@ import {
   Video,
   Send,
   AlertCircle,
+  Download,
 } from "lucide-react";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import AnimatedCounter from "@/components/dashboard/AnimatedCounter";
@@ -458,6 +459,7 @@ export default function MySubmissionsPage() {
                             href={media.href}
                             target="_blank"
                             rel="noopener noreferrer"
+                            download={media.isFile ? media.downloadName : undefined}
                             onClick={(e) => e.stopPropagation()}
                             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-semibold text-xs transition-colors ${
                               media.isVideo
@@ -471,9 +473,15 @@ export default function MySubmissionsPage() {
                               <FileText className="w-3.5 h-3.5 shrink-0" />
                             )}
                             <span className="max-w-[170px] truncate">
-                              {media.label}
+                              {media.isVideo
+                                ? "Open Video Link"
+                                : sub.originalName || media.downloadName}
                             </span>
-                            <ExternalLink className="w-3 h-3 opacity-60 shrink-0" />
+                            {media.isFile ? (
+                              <Download className="w-3 h-3 opacity-80 shrink-0" />
+                            ) : (
+                              <ExternalLink className="w-3 h-3 opacity-60 shrink-0" />
+                            )}
                           </a>
                         ) : (
                           <span className="text-gray-400 italic">
@@ -648,11 +656,20 @@ export default function MySubmissionsPage() {
                       href={media.href}
                       target="_blank"
                       rel="noopener noreferrer"
+                      download={media.isFile ? media.downloadName : undefined}
                       onClick={(e) => e.stopPropagation()}
                       className="min-h-[44px] flex items-center justify-between gap-2 p-2.5 rounded-xl bg-bg-app border border-border-subtle text-xs font-mono text-blue-500 hover:underline"
                     >
-                      <span className="truncate">{media.label || media.href}</span>
-                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        {media.isVideo
+                          ? `Open Video Link: ${media.href}`
+                          : `Download: ${sub.originalName || media.downloadName}`}
+                      </span>
+                      {media.isFile ? (
+                        <Download className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      )}
                     </a>
                   )}
 

@@ -13,6 +13,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   FileText,
+  Video,
+  UploadCloud,
 } from "lucide-react";
 import SlidingDrawer from "@/components/common/SlidingDrawer";
 import {
@@ -613,54 +615,73 @@ export default function TaskDrawer({
           </div>
         </div>
 
-        {/* Service-Department Adapted Source Assets URL */}
-        <div>
-          <div className="flex items-center justify-between gap-2 mb-2">
-            <label className="block text-xs font-bold text-text-primary uppercase tracking-wider">
-              {assetProfile.sourceAssetLabel}
-            </label>
-            {selectedService && assetProfile.hasDepartment && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {assetProfile.departmentCategory && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-bg-app border border-border-subtle text-gray-500 dark:text-gray-300">
-                    {assetProfile.departmentCategory}
-                  </span>
+        {/* Service-Department Adapted Source / Reference Section */}
+        <div className="space-y-3">
+          {/* Workflow Mode Indicator */}
+          {selectedService && assetProfile.hasDepartment && (
+            <div
+              className={`p-3 rounded-xl border flex items-center justify-between gap-2 text-xs ${
+                assetProfile.defaultDeliverableMode === "DOCUMENT_FILE"
+                  ? "bg-purple-500/10 border-purple-500/25 text-purple-700 dark:text-purple-300"
+                  : "bg-blue-500/10 border-blue-500/25 text-blue-700 dark:text-blue-300"
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {assetProfile.defaultDeliverableMode === "DOCUMENT_FILE" ? (
+                  <FileText className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Video className="w-4 h-4 shrink-0" />
                 )}
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${assetProfile.badgeClass}`}
-                >
-                  {assetProfile.departmentName}
+                <span className="font-semibold truncate">
+                  {assetProfile.defaultDeliverableMode === "DOCUMENT_FILE"
+                    ? "Creator will submit a Downloadable File (DOCUMENT_FILE)"
+                    : "Editor will submit a Video Link (VIDEO_LINK)"}
                 </span>
               </div>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${assetProfile.badgeClass}`}
+              >
+                {assetProfile.departmentName}
+              </span>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-bold text-text-primary uppercase tracking-wider mb-2">
+              {assetProfile.sourceAssetLabel}
+            </label>
+            <div className="relative">
+              {assetProfile.defaultDeliverableMode === "DOCUMENT_FILE" ? (
+                <UploadCloud className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              ) : (
+                <LinkIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              )}
+              <input
+                type="url"
+                value={rawAssetsUrl}
+                onChange={(e) => {
+                  setRawAssetsUrl(e.target.value);
+                  if (fieldErrors.rawAssetsUrl)
+                    setFieldErrors((p) => ({ ...p, rawAssetsUrl: "" }));
+                }}
+                placeholder={assetProfile.sourceAssetPlaceholder}
+                className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-mono font-medium text-text-primary outline-none bg-bg-app transition-all placeholder:font-sans placeholder:text-gray-400 ${
+                  fieldErrors.rawAssetsUrl
+                    ? "border-red-500 focus:ring-1 focus:ring-red-500"
+                    : "border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
+                }`}
+              />
+            </div>
+            {fieldErrors.rawAssetsUrl ? (
+              <p className="text-[11px] text-red-500 mt-1 font-medium">
+                {fieldErrors.rawAssetsUrl}
+              </p>
+            ) : (
+              <p className="text-[11px] text-gray-400 mt-1">
+                {assetProfile.sourceAssetHelper}
+              </p>
             )}
           </div>
-          <div className="relative">
-            <LinkIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-            <input
-              type="url"
-              value={rawAssetsUrl}
-              onChange={(e) => {
-                setRawAssetsUrl(e.target.value);
-                if (fieldErrors.rawAssetsUrl)
-                  setFieldErrors((p) => ({ ...p, rawAssetsUrl: "" }));
-              }}
-              placeholder={assetProfile.sourceAssetPlaceholder}
-              className={`w-full h-11 pl-10 pr-4 rounded-xl border text-xs font-mono font-medium text-text-primary outline-none bg-bg-app transition-all placeholder:font-sans placeholder:text-gray-400 ${
-                fieldErrors.rawAssetsUrl
-                  ? "border-red-500 focus:ring-1 focus:ring-red-500"
-                  : "border-border-subtle focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
-              }`}
-            />
-          </div>
-          {fieldErrors.rawAssetsUrl ? (
-            <p className="text-[11px] text-red-500 mt-1 font-medium">
-              {fieldErrors.rawAssetsUrl}
-            </p>
-          ) : (
-            <p className="text-[11px] text-gray-400 mt-1">
-              {assetProfile.sourceAssetHelper}
-            </p>
-          )}
         </div>
 
         {/* Brief / Creative Instructions */}

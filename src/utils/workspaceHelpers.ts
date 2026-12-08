@@ -505,21 +505,27 @@ export function getSubmissionMedia(
 ) {
   const videoHref = sanitizeHttpUrl(sub.url || sub.videoUrl);
   const fileHref = sanitizeHttpUrl(sub.fileUrl);
-  const isVideo =
-    sub.deliverableType === "VIDEO_LINK" || Boolean(videoHref);
   const isFile =
-    !isVideo &&
-    (sub.deliverableType === "DOCUMENT_FILE" || Boolean(fileHref));
-  const href = videoHref || fileHref;
-  const label = isVideo
-    ? assetProfile?.deliverableLinkBadge || "View Deliverable Link"
-    : sub.originalName ||
-      (fileHref
+    sub.deliverableType === "DOCUMENT_FILE" ||
+    (Boolean(fileHref) && !videoHref);
+  const isVideo =
+    !isFile && (sub.deliverableType === "VIDEO_LINK" || Boolean(videoHref));
+  const href = isFile ? fileHref || videoHref : videoHref || fileHref;
+  const downloadName = isFile
+    ? safeString(sub.originalName).trim() ||
+      (href
         ? deriveFilenameFromUrl(
-            fileHref,
-            assetProfile?.deliverableFileBadge || "Deliverable File"
+            href,
+            assetProfile?.deliverableFileBadge || "deliverable-file"
           )
-        : assetProfile?.notesOnlyLabel || "Delivery Notes");
+        : "deliverable-file")
+    : "";
+  const label = isFile
+    ? downloadName || assetProfile?.deliverableFileBadge || "Deliverable File"
+    : isVideo
+    ? assetProfile?.deliverableLinkBadge || "Open Video Link"
+    : assetProfile?.notesOnlyLabel || "Delivery Notes";
+  const actionLabel = isFile ? "Download File" : "Open Video Link";
 
   return {
     videoHref,
@@ -528,5 +534,7 @@ export function getSubmissionMedia(
     isVideo,
     isFile,
     label,
+    downloadName,
+    actionLabel,
   };
 }

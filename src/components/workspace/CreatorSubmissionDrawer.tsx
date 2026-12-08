@@ -22,6 +22,8 @@ import {
   Check,
   Briefcase,
   Layers,
+  Download,
+  X,
 } from "lucide-react";
 import SlidingDrawer from "@/components/common/SlidingDrawer";
 import { Task, TaskSubmission } from "@/types/api.types";
@@ -39,6 +41,13 @@ import {
   sanitizeHttpUrl,
   sortSubmissionsNewestFirst,
 } from "@/utils/workspaceHelpers";
+
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 export default function CreatorSubmissionDrawer() {
   const toast = useToast();
@@ -95,6 +104,8 @@ export default function CreatorSubmissionDrawer() {
   const [videoUrl, setVideoUrl] = useState("");
   const [fileUrl, setFileUrl] = useState("");
   const [originalName, setOriginalName] = useState("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const [notes, setNotes] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -133,6 +144,7 @@ export default function CreatorSubmissionDrawer() {
 
   useEffect(() => {
     defaultModeRef.current = defaultModeForTask;
+    setDeliverableMode(defaultModeForTask);
   }, [defaultModeForTask]);
 
   // Initialize drawer state only when drawer opens or target task changes
@@ -160,6 +172,8 @@ export default function CreatorSubmissionDrawer() {
       setVideoUrl("");
       setFileUrl("");
       setOriginalName("");
+      setSelectedFile(null);
+      setIsDragging(false);
       setNotes("");
       setFormError(null);
       setUploadProgress(0);
@@ -261,6 +275,14 @@ export default function CreatorSubmissionDrawer() {
         const guessed = deriveFilenameFromUrl(valid, "");
         if (guessed) setOriginalName(guessed);
       }
+    }
+  };
+
+  const handlePickedFile = (file: File | null) => {
+    setSelectedFile(file);
+    setFormError(null);
+    if (file) {
+      setOriginalName(file.name);
     }
   };
 
@@ -661,48 +683,33 @@ export default function CreatorSubmissionDrawer() {
                     onSubmit={handleSubmitDeliverable}
                     className="p-4 sm:p-5 rounded-2xl bg-bg-app border border-brand-accent/40 space-y-4 shadow-sm"
                   >
-                    {/* Service-Adapted Deliverable Format Switcher */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                      <span className="text-xs font-bold text-text-primary">
-                        Deliverable Format
-                      </span>
-
-                      <div className="grid grid-cols-2 sm:inline-flex gap-1 p-1 rounded-xl bg-bg-surface border border-border-subtle text-xs">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDeliverableMode("VIDEO_LINK");
-                            setFormError(null);
-                          }}
-                          className={`min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-lg font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                            deliverableMode === "VIDEO_LINK"
-                              ? "bg-brand-primary text-white"
-                              : "text-gray-500 dark:text-gray-400 hover:text-text-primary"
-                          }`}
-                        >
-                          <Video className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">
-                            {resolved.assetProfile.linkOptionLabel}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDeliverableMode("DOCUMENT_FILE");
-                            setFormError(null);
-                          }}
-                          className={`min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-lg font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                            deliverableMode === "DOCUMENT_FILE"
-                              ? "bg-brand-primary text-white"
-                              : "text-gray-500 dark:text-gray-400 hover:text-text-primary"
-                          }`}
-                        >
-                          <FileText className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">
-                            {resolved.assetProfile.fileOptionLabel}
-                          </span>
-                        </button>
+                    {/* Department-Locked Deliverable Workflow Indicator */}
+                    <div
+                      className={`p-3 rounded-xl border flex items-center justify-between gap-2 text-xs ${
+                        deliverableMode === "DOCUMENT_FILE"
+                          ? "bg-purple-500/10 border-purple-500/25 text-purple-700 dark:text-purple-300"
+                          : "bg-blue-500/10 border-blue-500/25 text-blue-700 dark:text-blue-300"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        {deliverableMode === "DOCUMENT_FILE" ? (
+                          <FileText className="w-4 h-4 shrink-0" />
+                        ) : (
+                          <Video className="w-4 h-4 shrink-0" />
+                        )}
+                        <span className="font-bold truncate">
+                          {deliverableMode === "DOCUMENT_FILE"
+                            ? "Downloadable File Submission (DOCUMENT_FILE)"
+                            : "Video Link Submission (VIDEO_LINK)"}
+                        </span>
                       </div>
+                      {resolved.assetProfile.hasDepartment && (
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${resolved.assetProfile.badgeClass}`}
+                        >
+                          {resolved.assetProfile.departmentName}
+                        </span>
+                      )}
                     </div>
 
                     {formError && (
@@ -769,6 +776,77 @@ export default function CreatorSubmissionDrawer() {
                       </div>
                     ) : (
                       <div className="space-y-3">
+                        {/* Drag-and-Drop File Picker */}
+                        <div>
+                          <label className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">
+                            Select Deliverable File (PDF, DOCX, TXT, ZIP)
+                          </label>
+                          <label
+                            htmlFor="creator-file-picker"
+                            onDragOver={(e) => {
+                              e.preventDefault();
+                              setIsDragging(true);
+                            }}
+                            onDragLeave={() => setIsDragging(false)}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              setIsDragging(false);
+                              const dropped = e.dataTransfer.files?.[0] || null;
+                              handlePickedFile(dropped);
+                            }}
+                            className={`flex flex-col items-center justify-center gap-1.5 p-4 rounded-xl border-2 border-dashed transition-all cursor-pointer text-center min-h-[96px] ${
+                              isDragging
+                                ? "border-[#8CC63F] bg-[#8CC63F]/10"
+                                : "border-border-subtle bg-bg-surface hover:border-[#8CC63F]/60"
+                            }`}
+                          >
+                            <UploadCloud className="w-6 h-6 text-[#8CC63F]" />
+                            <span className="text-xs font-bold text-text-primary">
+                              {selectedFile
+                                ? selectedFile.name
+                                : "Drag & drop your file here, or click to browse"}
+                            </span>
+                            <span className="text-[11px] text-gray-400">
+                              {selectedFile
+                                ? `${formatFileSize(selectedFile.size)} • Ready to link`
+                                : "Supports PDF, DOCX, TXT, ZIP, XLSX, PPTX, PNG, JPG"}
+                            </span>
+                            <input
+                              id="creator-file-picker"
+                              type="file"
+                              accept=".pdf,.doc,.docx,.txt,.zip,.csv,.xlsx,.pptx,.png,.jpg,.jpeg,.webp"
+                              className="hidden"
+                              onChange={(e) =>
+                                handlePickedFile(e.target.files?.[0] || null)
+                              }
+                            />
+                          </label>
+
+                          {selectedFile && (
+                            <div className="mt-2 p-2.5 rounded-xl bg-bg-surface border border-border-subtle flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                {renderPreviewIcon(selectedFile.name)}
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-text-primary truncate">
+                                    {selectedFile.name}
+                                  </p>
+                                  <p className="text-[10px] font-mono text-gray-400">
+                                    {formatFileSize(selectedFile.size)}
+                                  </p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handlePickedFile(null)}
+                                className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 cursor-pointer"
+                                aria-label="Clear selected file"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
                         <div>
                           <label
                             htmlFor="creator-file-url"
@@ -787,6 +865,10 @@ export default function CreatorSubmissionDrawer() {
                             }
                             className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-border-subtle bg-bg-surface text-xs sm:text-sm font-mono text-text-primary outline-none focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
                           />
+                          <p className="text-[10px] text-gray-400 mt-1">
+                            Paste the public or signed download URL (Google Drive, Dropbox, CDN) required by{" "}
+                            <span className="font-mono">POST /tasks/&#123;taskId&#125;/submissions/file</span>.
+                          </p>
                         </div>
 
                         <div>
@@ -794,7 +876,7 @@ export default function CreatorSubmissionDrawer() {
                             htmlFor="creator-file-name"
                             className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5"
                           >
-                            Deliverable Filename (Optional)
+                            Deliverable Filename
                           </label>
                           <input
                             id="creator-file-name"
@@ -830,10 +912,11 @@ export default function CreatorSubmissionDrawer() {
                               href={validatedFilePreview}
                               target="_blank"
                               rel="noopener noreferrer"
+                              download={resolvedDocFilename || undefined}
                               className="min-h-[36px] px-2.5 py-1 rounded-lg bg-bg-app border border-border-subtle text-xs font-bold text-brand-primary dark:text-brand-accent hover:underline flex items-center gap-1 shrink-0"
                             >
-                              <span>Preview</span>
-                              <ExternalLink className="w-3 h-3" />
+                              <Download className="w-3 h-3" />
+                              <span>Download</span>
                             </a>
                           </div>
                         )}
@@ -989,10 +1072,20 @@ export default function CreatorSubmissionDrawer() {
                               href={media.href}
                               target="_blank"
                               rel="noopener noreferrer"
+                              download={media.isFile ? media.downloadName : undefined}
                               className="min-h-[36px] px-2.5 text-xs font-bold text-brand-primary dark:text-brand-accent flex items-center gap-1 hover:underline shrink-0"
                             >
-                              <span>Open</span>
-                              <ExternalLink className="w-3.5 h-3.5" />
+                              {media.isFile ? (
+                                <>
+                                  <Download className="w-3.5 h-3.5" />
+                                  <span>Download File</span>
+                                </>
+                              ) : (
+                                <>
+                                  <span>Open Video Link</span>
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </>
+                              )}
                             </a>
                           </div>
                         )}

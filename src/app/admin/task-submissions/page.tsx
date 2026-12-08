@@ -18,6 +18,7 @@ import {
   Video,
   AlertCircle,
   Layers,
+  Download,
 } from "lucide-react";
 import {
   Company,
@@ -633,6 +634,7 @@ export default function TaskSubmissionsPage() {
                             href={media.href}
                             target="_blank"
                             rel="noopener noreferrer"
+                            download={media.isFile ? media.downloadName : undefined}
                             onClick={(e) => e.stopPropagation()}
                             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold text-xs transition-colors ${
                               media.isVideo
@@ -647,11 +649,14 @@ export default function TaskSubmissionsPage() {
                             )}
                             <span className="max-w-[170px] truncate">
                               {media.isVideo
-                                ? resolved.assetProfile.deliverableLinkBadge
-                                : sub.originalName ||
-                                  resolved.assetProfile.deliverableFileBadge}
+                                ? "Open Video Link"
+                                : sub.originalName || media.downloadName}
                             </span>
-                            <ExternalLink className="w-3 h-3 opacity-60 shrink-0" />
+                            {media.isFile ? (
+                              <Download className="w-3 h-3 opacity-80 shrink-0" />
+                            ) : (
+                              <ExternalLink className="w-3 h-3 opacity-60 shrink-0" />
+                            )}
                           </a>
                         ) : (
                           <span className="text-gray-400 text-xs font-medium">
@@ -818,16 +823,20 @@ export default function TaskSubmissionsPage() {
                       href={media.href}
                       target="_blank"
                       rel="noopener noreferrer"
+                      download={media.isFile ? media.downloadName : undefined}
                       onClick={(e) => e.stopPropagation()}
                       className="min-h-[44px] flex items-center justify-between gap-2 p-2.5 rounded-xl bg-bg-app border border-border-subtle text-xs font-mono text-blue-500 hover:underline"
                     >
                       <span className="truncate">
                         {media.isVideo
-                          ? `${resolved.assetProfile.deliverableLinkBadge}: ${media.href}`
-                          : sub.originalName ||
-                            resolved.assetProfile.deliverableFileBadge}
+                          ? `Open Video Link: ${media.href}`
+                          : `Download: ${sub.originalName || media.downloadName}`}
                       </span>
-                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      {media.isFile ? (
+                        <Download className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      )}
                     </a>
                   )}
 

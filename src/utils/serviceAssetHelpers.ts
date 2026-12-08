@@ -71,9 +71,22 @@ export function getServiceAssetProfile(
   const departmentDescription = safeString(service?.description).trim();
 
   const apiDeliverableType = safeString(service?.deliverableType).trim().toUpperCase();
-  const defaultDeliverableMode: DeliverableType =
-    apiDeliverableType === "DOCUMENT_FILE" ? "DOCUMENT_FILE" : "VIDEO_LINK";
+  const combinedText = `${departmentCode} ${departmentCategory} ${departmentName}`.toLowerCase();
+  const looksLikeContentCreation =
+    /(content|script|copy|writing|blog|doc|design|graphic|strategy|social)/.test(
+      combinedText
+    ) && !/(video|edit|motion|reel|shoot)/.test(combinedText);
 
+  const defaultDeliverableMode: DeliverableType =
+    apiDeliverableType === "DOCUMENT_FILE"
+      ? "DOCUMENT_FILE"
+      : apiDeliverableType === "VIDEO_LINK"
+      ? "VIDEO_LINK"
+      : looksLikeContentCreation
+      ? "DOCUMENT_FILE"
+      : "VIDEO_LINK";
+
+  const isFileWorkflow = defaultDeliverableMode === "DOCUMENT_FILE";
   const contextLabel = hasDepartment ? departmentName : "Deliverable";
   const codeSlug = departmentCode
     ? departmentCode.toLowerCase().replace(/[^a-z0-9_-]+/g, "-")
@@ -85,13 +98,14 @@ export function getServiceAssetProfile(
     departmentCode || departmentCategory || departmentName
   );
 
-  const sourceAssetHelper =
-    departmentDescription ||
-    (hasDepartment
-      ? departmentCategory
-        ? `${departmentCategory} — source materials URL for ${departmentName}.`
-        : `Source materials URL for ${departmentName}.`
-      : "Optional URL to source files or brief materials.");
+  const sourceAssetHelper = isFileWorkflow
+    ? "Optional hosted brief or reference document URL (Google Drive, Notion, PDF). Assigned creator submits a downloadable file."
+    : departmentDescription ||
+      (hasDepartment
+        ? departmentCategory
+          ? `${departmentCategory} — raw footage or source folder URL for ${departmentName}.`
+          : `Raw footage or source folder URL for ${departmentName}.`
+        : "Optional URL to raw footage or source materials.");
 
   const briefPlaceholder = departmentDescription
     ? `${contextLabel}: ${departmentDescription}`
@@ -107,28 +121,28 @@ export function getServiceAssetProfile(
     hasDepartment,
     badgeClass,
     defaultDeliverableMode,
-    sourceAssetLabel: hasDepartment
-      ? `${departmentName} Source Materials URL`
-      : "Source Materials URL",
-    sourceAssetActionLabel: "Open Source Materials",
-    sourceAssetPlaceholder: "https://...",
+    sourceAssetLabel: isFileWorkflow
+      ? "Reference Brief / Attachment URL (Optional)"
+      : "Source Footage / Raw Assets URL",
+    sourceAssetActionLabel: isFileWorkflow
+      ? "Open Reference Brief"
+      : "Open Source Footage",
+    sourceAssetPlaceholder: isFileWorkflow
+      ? "https://drive.google.com/file/... (optional reference)"
+      : "https://drive.google.com/drive/folders/...",
     sourceAssetHelper,
     briefPlaceholder,
     linkOptionLabel: hasDepartment
-      ? `${departmentName} Link`
-      : "Deliverable Link",
+      ? `${departmentName} Video Link`
+      : "Video Link",
     fileOptionLabel: hasDepartment
       ? `${departmentName} File`
-      : "Deliverable File",
-    linkInputLabel: hasDepartment
-      ? `${departmentName} Deliverable URL`
-      : "Deliverable URL",
-    linkInputPlaceholder: "https://...",
-    fileInputLabel: hasDepartment
-      ? `${departmentName} File URL`
-      : "Deliverable File URL",
-    fileInputPlaceholder: "https://...",
-    fileNamePlaceholder: `${codeSlug || "deliverable"}-file`,
+      : "Downloadable File",
+    linkInputLabel: "Video Deliverable URL",
+    linkInputPlaceholder: "https://youtu.be/... or https://drive.google.com/...",
+    fileInputLabel: "Hosted Deliverable File URL",
+    fileInputPlaceholder: "https://cdn.example.com/deliverables/final-script.pdf",
+    fileNamePlaceholder: `${codeSlug || "deliverable"}-final.pdf`,
     notesLabel: hasDepartment
       ? `${departmentName} Delivery Notes`
       : "Delivery Notes",
@@ -136,16 +150,16 @@ export function getServiceAssetProfile(
       ? `Add handover notes or context for ${departmentName}...`
       : "Add handover notes or delivery context...",
     deliverableLinkBadge: hasDepartment
-      ? `${departmentName} Link`
-      : "Deliverable Link",
+      ? `${departmentName} Video Link`
+      : "Video Link",
     deliverableFileBadge: hasDepartment
       ? `${departmentName} File`
       : "Deliverable File",
     notesOnlyLabel: hasDepartment
       ? `${departmentName} Notes`
       : "Delivery Notes",
-    emptyDeliverableHint: hasDepartment
-      ? `Submit a deliverable link or file for ${departmentName} above.`
-      : "Submit a deliverable link or file above.",
+    emptyDeliverableHint: isFileWorkflow
+      ? `Upload or attach a downloadable file for ${contextLabel} above.`
+      : `Submit a video deliverable link for ${contextLabel} above.`,
   };
 }
