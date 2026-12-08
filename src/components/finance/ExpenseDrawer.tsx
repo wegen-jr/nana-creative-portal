@@ -242,7 +242,7 @@ export default function ExpenseDrawer({
                 required
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                placeholder="4500.00"
+                placeholder="0.00"
                 className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-border-subtle bg-bg-app text-xs sm:text-sm font-mono font-bold text-text-primary outline-none focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
               />
             </div>
