@@ -28,6 +28,7 @@ import {
   Wallet,
   Settings,
   Calendar,
+  Landmark,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -74,6 +75,11 @@ const NAV_SECTIONS: NavSection[] = [
         name: "Payroll (10th)",
         href: "/admin/payroll",
         icon: Wallet,
+      },
+      {
+        name: "Revenue & Finance",
+        href: "/admin/finance",
+        icon: Landmark,
       },
     ],
   },

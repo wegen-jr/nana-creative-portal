@@ -16,6 +16,7 @@ import {
   User,
   AlertCircle,
   Calendar,
+  Landmark,
 } from "lucide-react";
 import AnimatedCounter from "@/components/dashboard/AnimatedCounter";
 import GreetingHero from "@/components/dashboard/GreetingHero";
@@ -24,6 +25,7 @@ import {
   Company,
   ContactRequest,
   CurrentPayrollCycleResponse,
+  ProfitLossReport,
   ServiceDepartment,
   ServiceTier,
   Task,
@@ -35,12 +37,14 @@ import contactService from "@/services/contactService";
 import payrollService from "@/services/payrollService";
 import serviceDepartmentService from "@/services/serviceDepartmentService";
 import userService from "@/services/userService";
+import financeService from "@/services/financeService";
 import { useToast } from "@/contexts/ToastContext";
 import TaskDrawer from "@/components/tasks/TaskDrawer";
 import TaskSubmissionDrawer from "@/components/tasks/TaskSubmissionDrawer";
 import {
   extractErrorMessage,
   formatEtb,
+  pickMonetaryAmount,
   safeDate,
   safeString,
   settledValue,
@@ -62,6 +66,7 @@ export default function AdminOverviewPage() {
   const [payroll, setPayroll] = useState<CurrentPayrollCycleResponse | null>(
     null
   );
+  const [profitLoss, setProfitLoss] = useState<ProfitLossReport | null>(null);
   const [usersMap, setUsersMap] = useState<Record<string, UserResponseDto>>({});
   const [companiesMap, setCompaniesMap] = useState<Record<string, Company>>({});
   const [servicesMap, setServicesMap] = useState<
@@ -88,6 +93,7 @@ export default function AdminOverviewPage() {
         payrollService.getCurrentCycle(),
         userService.getAllUsers(),
         serviceDepartmentService.getAllServices(true),
+        financeService.getProfitLoss(),
       ]);
 
       if (!mountedRef.current) return;
@@ -113,11 +119,14 @@ export default function AdminOverviewPage() {
         results[3].status === "fulfilled" ? results[3].value : null;
       const fetchedUsers = settledValue(results[4], []);
       const fetchedServices = settledValue(results[5], []);
+      const fetchedProfitLoss =
+        results[6].status === "fulfilled" ? results[6].value : null;
 
       setTasks(Array.isArray(fetchedTasks) ? fetchedTasks : []);
       setCompanies(Array.isArray(fetchedCompanies) ? fetchedCompanies : []);
       setContacts(Array.isArray(fetchedContacts) ? fetchedContacts : []);
       setPayroll(fetchedPayroll);
+      setProfitLoss(fetchedProfitLoss);
 
       const uMap: Record<string, UserResponseDto> = {};
       if (Array.isArray(fetchedUsers)) {
@@ -185,6 +194,27 @@ export default function AdminOverviewPage() {
     usersMap,
   });
   const payrollEtb = hydratedPayroll.totalEtb;
+  const totalRevenueEtb = pickMonetaryAmount(
+    profitLoss?.totalRevenue,
+    profitLoss?.totalRevenues,
+    profitLoss?.receivedRevenue
+  );
+  const totalExpensesEtb = pickMonetaryAmount(
+    profitLoss?.totalExpenses,
+    profitLoss?.totalExpense,
+    profitLoss?.paidExpenses
+  );
+  const netProfitEtb =
+    profitLoss &&
+    (profitLoss.netProfit !== undefined ||
+      profitLoss.netBalance !== undefined ||
+      profitLoss.profit !== undefined)
+      ? pickMonetaryAmount(
+          profitLoss.netProfit,
+          profitLoss.netBalance,
+          profitLoss.profit
+        )
+      : totalRevenueEtb - totalExpensesEtb;
 
   const payrollTasksMap = hydratedPayroll.tasks.reduce<
     Record<string, { rateEtb?: number; rateUsd?: number }>
@@ -537,6 +567,67 @@ export default function AdminOverviewPage() {
 
         {/* Secondary Panel */}
         <div className="lg:col-span-5 xl:col-span-4 space-y-6">
+          {/* Revenue & Cashflow Summary Card */}
+          <div className="bg-bg-surface rounded-2xl border border-border-subtle p-6 sm:p-7 shadow-[0_4px_20px_-4px_rgba(27,38,59,0.05)] space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-border-subtle">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#0B3B24] text-[#8CC63F] flex items-center justify-center">
+                  <Landmark className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-text-primary tracking-tight">
+                    Revenue &amp; Cashflow
+                  </h3>
+                  <p className="text-[11px] text-gray-400">
+                    Live Profit &amp; Loss (ETB)
+                  </p>
+                </div>
+              </div>
+
+              <Link
+                href="/admin/finance"
+                className="text-xs font-bold text-brand-primary dark:text-brand-accent hover:underline flex items-center gap-1 min-h-[36px]"
+              >
+                <span>Open</span>
+                <ArrowRight className="w-3 h-3" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="p-3 rounded-xl bg-bg-app border border-border-subtle">
+                <span className="text-[10px] text-gray-400 uppercase tracking-wider block font-bold">
+                  Revenue
+                </span>
+                <span className="text-sm font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5 block truncate">
+                  {formatEtb(totalRevenueEtb)}
+                </span>
+              </div>
+              <div className="p-3 rounded-xl bg-bg-app border border-border-subtle">
+                <span className="text-[10px] text-gray-400 uppercase tracking-wider block font-bold">
+                  Expenses
+                </span>
+                <span className="text-sm font-extrabold font-mono text-amber-600 dark:text-amber-400 mt-0.5 block truncate">
+                  {formatEtb(totalExpensesEtb)}
+                </span>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-bg-app border border-border-subtle flex items-center justify-between gap-2">
+              <span className="text-[11px] text-gray-500 dark:text-gray-400 uppercase tracking-wider font-bold">
+                Net Profit
+              </span>
+              <span
+                className={`text-base font-extrabold font-mono ${
+                  netProfitEtb >= 0
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-red-500"
+                }`}
+              >
+                {formatEtb(netProfitEtb)}
+              </span>
+            </div>
+          </div>
+
           {/* Payroll Open Cycle Card */}
           <div className="bg-bg-surface rounded-2xl border border-border-subtle p-6 sm:p-7 shadow-[0_4px_20px_-4px_rgba(27,38,59,0.05)] space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-border-subtle">

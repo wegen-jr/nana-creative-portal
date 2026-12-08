@@ -621,4 +621,136 @@ export interface CreateScheduleVideoDto {
 
 export type UpdateScheduleVideoDto = Partial<CreateScheduleVideoDto>;
 
+// ==========================================
+// 13. FINANCE & ACCOUNTING (SWAGGER SPEC)
+// ==========================================
 
+export type FinancePaymentMethod =
+  | "CASH"
+  | "BANK_TRANSFER"
+  | "MOBILE_MONEY"
+  | "CARD"
+  | "OTHER";
+
+export type RevenueStatus = "RECEIVED" | "PENDING" | "CANCELLED";
+
+export type ExpenseStatus = "PAID" | "PENDING" | "CANCELLED";
+
+export interface RevenueRecord {
+  id: string | number;
+  title: string;
+  source: string;
+  amount: number;
+  currency?: string;
+  revenueDate: string;
+  category?: string;
+  paymentMethod?: FinancePaymentMethod | string;
+  status: RevenueStatus | string;
+  referenceNo?: string;
+  receiptUrl?: string;
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CreateRevenueDto {
+  title: string;
+  source: string;
+  amount: number;
+  currency?: string;
+  revenueDate: string;
+  category?: string;
+  paymentMethod?: FinancePaymentMethod;
+  status?: RevenueStatus;
+  referenceNo?: string;
+  receiptUrl?: string;
+  notes?: string;
+}
+
+export type UpdateRevenueDto = Partial<CreateRevenueDto>;
+
+export interface RevenueFilterParams {
+  status?: RevenueStatus | string;
+  category?: string;
+  startDate?: string;
+  endDate?: string;
+}
+
+export interface ExpenseRecord {
+  id: string | number;
+  title: string;
+  vendor: string;
+  amount: number;
+  currency?: string;
+  expenseDate: string;
+  category?: string;
+  paymentMethod?: FinancePaymentMethod | string;
+  status: ExpenseStatus | string;
+  referenceNo?: string;
+  receiptUrl?: string;
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CreateExpenseDto {
+  title: string;
+  vendor: string;
+  amount: number;
+  currency?: string;
+  expenseDate: string;
+  category?: string;
+  paymentMethod?: FinancePaymentMethod;
+  status?: ExpenseStatus;
+  referenceNo?: string;
+  receiptUrl?: string;
+  notes?: string;
+}
+
+export type UpdateExpenseDto = Partial<CreateExpenseDto>;
+
+export interface ExpenseFilterParams {
+  status?: ExpenseStatus | string;
+  category?: string;
+  vendor?: string;
+  startDate?: string;
+  endDate?: string;
+}
+
+export interface MonthlyFinanceSummary {
+  year?: number;
+  month?: number;
+  totalAmount?: number;
+  totalRevenue?: number;
+  totalExpense?: number;
+  totalExpenses?: number;
+  receivedAmount?: number;
+  paidAmount?: number;
+  pendingAmount?: number;
+  count?: number;
+  byCategory?: Record<string, number> | Array<{ category: string; total: number; count?: number }>;
+  byStatus?: Record<string, number> | Array<{ status: string; total: number; count?: number }>;
+  [key: string]: unknown;
+}
+
+export interface ProfitLossReport {
+  year?: number;
+  month?: number;
+  totalRevenue?: number;
+  totalRevenues?: number;
+  receivedRevenue?: number;
+  pendingRevenue?: number;
+  totalExpense?: number;
+  totalExpenses?: number;
+  paidExpenses?: number;
+  pendingExpenses?: number;
+  netProfit?: number;
+  netBalance?: number;
+  profit?: number;
+  profitMargin?: number;
+  revenueCount?: number;
+  expenseCount?: number;
+  revenueByCategory?: Record<string, number> | Array<{ category: string; total: number }>;
+  expenseByCategory?: Record<string, number> | Array<{ category: string; total: number }>;
+  [key: string]: unknown;
+}
