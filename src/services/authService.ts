@@ -1,4 +1,8 @@
-import apiClient, { AUTH_TOKEN_KEY, USER_DATA_KEY } from "./apiClient";
+import apiClient, {
+  AUTH_TOKEN_KEY,
+  clearAllAuthStorage,
+  USER_DATA_KEY,
+} from "./apiClient";
 import { AuthResponse, LoginDto, UserResponseDto } from "@/types/api.types";
 import {
   isUuidV4,
@@ -168,6 +172,7 @@ export const authService = {
     }
 
     if (typeof window !== "undefined") {
+      clearAllAuthStorage();
       localStorage.setItem(AUTH_TOKEN_KEY, token);
     }
 
@@ -442,8 +447,7 @@ export const authService = {
 
   logout(): void {
     if (typeof window !== "undefined") {
-      localStorage.removeItem(AUTH_TOKEN_KEY);
-      localStorage.removeItem(USER_DATA_KEY);
+      clearAllAuthStorage();
       window.dispatchEvent(new Event("nana_auth_change"));
     }
   },

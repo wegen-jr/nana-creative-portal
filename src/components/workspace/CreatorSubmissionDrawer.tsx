@@ -124,20 +124,29 @@ export default function CreatorSubmissionDrawer() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
 
+  const extractRealTaskId = (
+    item?: (Task & { taskId?: string; task?: { id?: string } | null }) | null
+  ): string => {
+    const raw = safeString(item?.taskId || item?.task?.id || item?.id).trim();
+    return raw.replace(/^(cal|week|list|task)-/i, "");
+  };
+
   // Determine the active task (either passed explicitly or picked from selector)
   const activeTask: Task | null = useMemo(() => {
     if (selectedDrawerTask) {
+      const targetId = extractRealTaskId(selectedDrawerTask);
       return (
-        tasks.find((t) => t.id === selectedDrawerTask.id) || selectedDrawerTask
+        tasks.find((t) => extractRealTaskId(t) === targetId) ||
+        selectedDrawerTask
       );
     }
     if (pickedTaskId) {
-      return tasks.find((t) => t.id === pickedTaskId) || null;
+      return tasks.find((t) => extractRealTaskId(t) === pickedTaskId) || null;
     }
     return null;
   }, [selectedDrawerTask, pickedTaskId, tasks]);
 
-  const activeTaskId = activeTask?.id || "";
+  const activeTaskId = extractRealTaskId(activeTask);
 
   const resolved = useMemo(() => {
     if (!activeTask) return null;

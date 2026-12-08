@@ -17,13 +17,20 @@ import { unwrapItem, unwrapList } from "@/utils/apiHelpers";
  * - PATCH /tasks/{taskId}/submissions/{id}/approve
  * - PATCH /tasks/{taskId}/submissions/{id}/reject
  */
+function normalizeTaskId(taskId: string): string {
+  return String(taskId || "")
+    .trim()
+    .replace(/^(cal|week|list|task)-/i, "");
+}
+
 export const taskSubmissionService = {
   async getSubmissionsByTaskId(
     taskId: string,
     deliverableType?: DeliverableType
   ): Promise<TaskSubmission[]> {
+    const cleanId = normalizeTaskId(taskId);
     const response = await apiClient.get<unknown>(
-      `/tasks/${taskId}/submissions`,
+      `/tasks/${cleanId}/submissions`,
       {
         params: deliverableType ? { deliverableType } : undefined,
       }
@@ -35,8 +42,9 @@ export const taskSubmissionService = {
     taskId: string,
     submissionId: string
   ): Promise<TaskSubmission> {
+    const cleanId = normalizeTaskId(taskId);
     const response = await apiClient.get<unknown>(
-      `/tasks/${taskId}/submissions/${submissionId}`
+      `/tasks/${cleanId}/submissions/${submissionId}`
     );
     return unwrapItem<TaskSubmission>(response.data);
   },
@@ -45,8 +53,9 @@ export const taskSubmissionService = {
     taskId: string,
     dto: CreateLinkSubmissionDto
   ): Promise<TaskSubmission> {
+    const cleanId = normalizeTaskId(taskId);
     const response = await apiClient.post<unknown>(
-      `/tasks/${taskId}/submissions/link`,
+      `/tasks/${cleanId}/submissions/link`,
       {
         url: dto.url.trim(),
         notes: dto.notes?.trim() || undefined,
@@ -59,8 +68,9 @@ export const taskSubmissionService = {
     taskId: string,
     dto: CreateFileSubmissionDto
   ): Promise<TaskSubmission> {
+    const cleanId = normalizeTaskId(taskId);
     const response = await apiClient.post<unknown>(
-      `/tasks/${taskId}/submissions/file`,
+      `/tasks/${cleanId}/submissions/file`,
       {
         fileKey: dto.fileKey.trim(),
         fileUrl: dto.fileUrl.trim(),
