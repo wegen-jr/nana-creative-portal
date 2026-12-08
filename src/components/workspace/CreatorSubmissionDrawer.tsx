@@ -31,10 +31,10 @@ import { Task, TaskSubmission } from "@/types/api.types";
 import taskSubmissionService from "@/services/taskSubmissionService";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useAuth } from "@/hooks/useAuth";
+import { authService } from "@/services/authService";
 import { useToast } from "@/contexts/ToastContext";
 import { formatEtb, safeDateTime, safeString } from "@/utils/apiHelpers";
 import {
-  deriveFilenameFromUrl,
   detectMediaKind,
   getLatestRevisionFeedback,
   getSubmissionMedia,
@@ -55,7 +55,9 @@ export default function CreatorSubmissionDrawer() {
   const toast = useToast();
   const { user } = useAuth();
   const currentUserId = safeString(
-    user?.id || (user as unknown as { sub?: string } | null)?.sub
+    authService.getValidUserUuidFromSession(user) ||
+      user?.id ||
+      (user as unknown as { sub?: string } | null)?.sub
   ).trim();
   const {
     tasks,
@@ -115,10 +117,7 @@ export default function CreatorSubmissionDrawer() {
     "VIDEO_LINK" | "DOCUMENT_FILE"
   >("VIDEO_LINK");
   const [videoUrl, setVideoUrl] = useState("");
-  const [fileUrl, setFileUrl] = useState("");
-  const [originalName, setOriginalName] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [showExternalLinkInput, setShowExternalLinkInput] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [notes, setNotes] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
@@ -184,10 +183,7 @@ export default function CreatorSubmissionDrawer() {
 
       setDeliverableMode(defaultModeRef.current);
       setVideoUrl("");
-      setFileUrl("");
-      setOriginalName("");
       setSelectedFile(null);
-      setShowExternalLinkInput(false);
       setIsDragging(false);
       setNotes("");
       setFormError(null);
@@ -269,36 +265,18 @@ export default function CreatorSubmissionDrawer() {
     () => sanitizeHttpUrl(videoUrl),
     [videoUrl]
   );
-  const validatedFilePreview = useMemo(
-    () => sanitizeHttpUrl(fileUrl),
-    [fileUrl]
+  const taskAssigneeId = safeString(
+    activeTask?.assignedToId ||
+      activeTask?.userId ||
+      activeTask?.assignedTo?.id
+  ).trim();
+  const isAssignedToCurrentUser = Boolean(
+    currentUserId && taskAssigneeId && taskAssigneeId === currentUserId
   );
-  const resolvedDocFilename = useMemo(() => {
-    if (originalName.trim()) return originalName.trim();
-    if (validatedFilePreview) {
-      return deriveFilenameFromUrl(validatedFilePreview, "deliverable-file");
-    }
-    return "";
-  }, [originalName, validatedFilePreview]);
-
-  const handleFileUrlChange = (val: string) => {
-    setFileUrl(val);
-    setFormError(null);
-    if (!originalName.trim()) {
-      const valid = sanitizeHttpUrl(val);
-      if (valid) {
-        const guessed = deriveFilenameFromUrl(valid, "");
-        if (guessed) setOriginalName(guessed);
-      }
-    }
-  };
 
   const handlePickedFile = (file: File | null) => {
     setSelectedFile(file);
     setFormError(null);
-    if (file) {
-      setOriginalName(file.name);
-    }
   };
 
   const handleSubmitDeliverable = async (e: React.FormEvent) => {
@@ -310,11 +288,12 @@ export default function CreatorSubmissionDrawer() {
       return;
     }
 
-    const taskAssigneeId = safeString(
-      activeTask.assignedToId || activeTask.userId || activeTask.assignedTo?.id
-    ).trim();
-    if (currentUserId && taskAssigneeId && taskAssigneeId !== currentUserId) {
-      setFormError("Only the assigned staff member can submit to this task.");
+    if (!isAssignedToCurrentUser) {
+      const assignedLabel =
+        resolved?.assigneeName && resolved.assigneeName !== "—"
+          ? resolved.assigneeName
+          : "another staff member";
+      setFormError(`Assigned to ${assignedLabel}. Only the assigned creator can submit.`);
       return;
     }
 
@@ -331,22 +310,9 @@ export default function CreatorSubmissionDrawer() {
         );
         return;
       }
-    } else {
-      const validExternalUrl = sanitizeHttpUrl(fileUrl);
-      if (!selectedFile && !validExternalUrl) {
-        setFormError("Please select a file to upload or attach an external document link.");
-        return;
-      }
-      if (selectedFile && !validExternalUrl) {
-        const uploadEndpoint = process.env.NEXT_PUBLIC_UPLOAD_ENDPOINT?.trim();
-        if (!uploadEndpoint) {
-          setShowExternalLinkInput(true);
-          setFormError(
-            "Direct file storage upload is not yet enabled on the server. Please paste a shared document link (Google Drive, Dropbox, etc.) below to submit."
-          );
-          return;
-        }
-      }
+    } else if (!selectedFile) {
+      setFormError("Please select a file to upload.");
+      return;
     }
 
     setIsSubmitting(true);
@@ -360,49 +326,42 @@ export default function CreatorSubmissionDrawer() {
           notes: notes.trim() || undefined,
         });
       } else {
-        let finalFileUrl = sanitizeHttpUrl(fileUrl) || "";
-        let finalFileKey = "";
-        let finalName =
-          originalName.trim() ||
-          selectedFile?.name ||
-          (finalFileUrl
-            ? deriveFilenameFromUrl(finalFileUrl, "deliverable-document.pdf")
-            : "deliverable-document.pdf");
+        const uploadEndpoint =
+          process.env.NEXT_PUBLIC_UPLOAD_ENDPOINT?.trim() || "/api/upload";
+        const formData = new FormData();
+        formData.append("file", selectedFile!);
 
-        const uploadEndpoint = process.env.NEXT_PUBLIC_UPLOAD_ENDPOINT?.trim();
-        if (selectedFile && !finalFileUrl && uploadEndpoint) {
-          const formData = new FormData();
-          formData.append("file", selectedFile);
-          const uploadRes = await fetch(uploadEndpoint, {
-            method: "POST",
-            body: formData,
-          });
-          if (!uploadRes.ok) {
-            throw new Error("File upload failed. Please try again or attach a shared link.");
-          }
-          const uploaded = (await uploadRes.json()) as {
-            fileKey?: string;
-            fileUrl?: string;
-            originalName?: string;
+        const uploadRes = await fetch(uploadEndpoint, {
+          method: "POST",
+          body: formData,
+        });
+        if (!uploadRes.ok) {
+          const errBody = (await uploadRes.json().catch(() => ({}))) as {
+            message?: string;
           };
-          finalFileUrl = safeString(uploaded.fileUrl).trim();
-          finalFileKey = safeString(uploaded.fileKey).trim();
-          finalName = safeString(uploaded.originalName).trim() || finalName;
+          throw new Error(
+            errBody.message || "File upload failed. Please try again."
+          );
         }
 
-        if (!finalFileUrl) {
-          throw new Error("Please attach a shared document link to submit.");
+        const uploaded = (await uploadRes.json()) as {
+          fileKey?: string;
+          fileUrl?: string;
+          originalName?: string;
+        };
+
+        const finalFileUrl = safeString(uploaded.fileUrl).trim();
+        const finalFileKey = safeString(uploaded.fileKey).trim();
+        const finalName =
+          safeString(uploaded.originalName).trim() ||
+          selectedFile!.name ||
+          "deliverable.pdf";
+
+        if (!finalFileUrl || !finalFileKey) {
+          throw new Error("Upload did not return a valid file location.");
         }
 
-        if (!finalFileKey) {
-          const cleanSlug = finalName
-            .toLowerCase()
-            .replace(/[^a-z0-9._-]+/g, "-")
-            .slice(0, 80);
-          finalFileKey = `submissions/${activeTask.id}/${Date.now()}-${
-            cleanSlug || "deliverable"
-          }`;
-        }
+        setUploadProgress(70);
 
         await taskSubmissionService.submitFile(activeTask.id, {
           fileKey: finalFileKey,
@@ -420,8 +379,7 @@ export default function CreatorSubmissionDrawer() {
       );
 
       setVideoUrl("");
-      setFileUrl("");
-      setOriginalName("");
+      setSelectedFile(null);
       setNotes("");
       setShowForm(false);
       closeSubmitDrawer();
@@ -732,6 +690,23 @@ export default function CreatorSubmissionDrawer() {
                   </p>
                 </div>
               </div>
+            ) : !isAssignedToCurrentUser ? (
+              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/35 flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+                  <User className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-xs sm:text-sm font-extrabold text-amber-800 dark:text-amber-200">
+                    Assigned to{" "}
+                    {resolved.assigneeName !== "—"
+                      ? resolved.assigneeName
+                      : "Unassigned"}
+                  </p>
+                  <p className="text-xs text-amber-700/80 dark:text-amber-300/80 mt-0.5">
+                    Only the assigned staff member can submit deliverables for this task.
+                  </p>
+                </div>
+              </div>
             ) : (
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -923,74 +898,6 @@ export default function CreatorSubmissionDrawer() {
                             </div>
                           )}
                         </div>
-
-                        {/* Optional External Document Link Toggle */}
-                        <div>
-                          <button
-                            type="button"
-                            onClick={() => setShowExternalLinkInput((v) => !v)}
-                            className="text-xs font-semibold text-brand-primary dark:text-[#8CC63F] hover:underline cursor-pointer inline-flex items-center gap-1.5 py-1"
-                          >
-                            <LinkIcon className="w-3.5 h-3.5" />
-                            <span>
-                              {showExternalLinkInput
-                                ? "Hide external document link"
-                                : "Or attach an external document link instead"}
-                            </span>
-                          </button>
-
-                          {showExternalLinkInput && (
-                            <div className="mt-2 space-y-2.5">
-                              <input
-                                id="creator-file-url"
-                                type="url"
-                                value={fileUrl}
-                                onChange={(e) => handleFileUrlChange(e.target.value)}
-                                placeholder="https://drive.google.com/file/..."
-                                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-border-subtle bg-bg-surface text-xs sm:text-sm font-mono text-text-primary outline-none focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
-                              />
-                              <input
-                                id="creator-file-name"
-                                type="text"
-                                value={originalName}
-                                onChange={(e) => setOriginalName(e.target.value)}
-                                placeholder="Optional display filename (e.g. final-script.pdf)"
-                                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-border-subtle bg-bg-surface text-xs sm:text-sm text-text-primary outline-none focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
-                              />
-                            </div>
-                          )}
-                        </div>
-
-                        {validatedFilePreview && (
-                          <div className="p-3 rounded-xl bg-bg-surface border border-[#8CC63F]/40 flex items-center justify-between gap-3">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="w-8 h-8 rounded-lg bg-bg-app border border-border-subtle flex items-center justify-center shrink-0">
-                                {renderPreviewIcon(
-                                  resolvedDocFilename || validatedFilePreview
-                                )}
-                              </div>
-                              <div className="min-w-0">
-                                <p className="text-xs font-bold text-text-primary truncate">
-                                  {resolvedDocFilename ||
-                                    resolved.assetProfile.deliverableFileBadge}
-                                </p>
-                                <p className="text-[11px] font-mono text-gray-400 truncate">
-                                  {validatedFilePreview}
-                                </p>
-                              </div>
-                            </div>
-                            <a
-                              href={validatedFilePreview}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              download={resolvedDocFilename || undefined}
-                              className="min-h-[36px] px-2.5 py-1 rounded-lg bg-bg-app border border-border-subtle text-xs font-bold text-brand-primary dark:text-brand-accent hover:underline flex items-center gap-1 shrink-0"
-                            >
-                              <Download className="w-3 h-3" />
-                              <span>Download</span>
-                            </a>
-                          </div>
-                        )}
                       </div>
                     )}
 

@@ -15,7 +15,7 @@ import companyService from "@/services/companyService";
 import serviceDepartmentService from "@/services/serviceDepartmentService";
 import payrollService from "@/services/payrollService";
 import { useAuth } from "@/hooks/useAuth";
-import { isAdminRole } from "@/services/authService";
+import { authService, isAdminRole } from "@/services/authService";
 import { useToast } from "@/contexts/ToastContext";
 import {
   extractErrorMessage,
@@ -45,7 +45,10 @@ export function useWorkspaceData() {
   const toast = useToast();
   const mountedRef = useRef(true);
   const userId =
-    user?.id || (user as unknown as { sub?: string } | null)?.sub || "";
+    authService.getValidUserUuidFromSession(user) ||
+    user?.id ||
+    (user as unknown as { sub?: string } | null)?.sub ||
+    "";
   const isCreatorUser = Boolean(user) && !isAdminRole(user?.role);
 
   const [tasks, setTasks] = useState<Task[]>([]);
