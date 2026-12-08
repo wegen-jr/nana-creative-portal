@@ -464,7 +464,9 @@ export default function TaskDrawer({
                       value={u.id}
                       className="bg-bg-surface text-text-primary"
                     >
-                      {u.name || u.email || u.id}
+                      {u.name && u.email
+                        ? `${u.name} — ${u.email}`
+                        : u.name || u.email || u.id}
                       {u.role ? ` (${String(u.role).toUpperCase()})` : ""}
                     </option>
                   ))

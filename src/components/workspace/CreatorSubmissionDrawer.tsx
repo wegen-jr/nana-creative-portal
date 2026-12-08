@@ -283,6 +283,13 @@ export default function CreatorSubmissionDrawer() {
     currentUserId && taskAssigneeId && taskAssigneeId === currentUserId
   );
 
+  useEffect(() => {
+    if (!isSubmitDrawerOpen) return;
+    if (selectedDrawerTask) {
+      setPickedTaskId(extractRealTaskId(selectedDrawerTask));
+    }
+  }, [isSubmitDrawerOpen, selectedDrawerTask]);
+
   const handlePickedFile = (file: File | null) => {
     setSelectedFile(file);
     setFormError(null);
@@ -292,17 +299,23 @@ export default function CreatorSubmissionDrawer() {
     e.preventDefault();
     setFormError(null);
 
-    if (!activeTask) {
+    if (!activeTask || !activeTaskId) {
       setFormError("Please select an assigned task first.");
       return;
     }
 
     if (!isAssignedToCurrentUser) {
-      const assignedLabel =
+      const assignedName =
         resolved?.assigneeName && resolved.assigneeName !== "—"
           ? resolved.assigneeName
           : "another staff member";
-      setFormError(`Assigned to ${assignedLabel}. Only the assigned creator can submit.`);
+      const assignedEmail = resolved?.assigneeEmail
+        ? ` (${resolved.assigneeEmail})`
+        : "";
+      const currentEmail = safeString(user?.email, "your account");
+      setFormError(
+        `Assigned to ${assignedName}${assignedEmail} — you are signed in as ${currentEmail}.`
+      );
       return;
     }
 
@@ -330,7 +343,7 @@ export default function CreatorSubmissionDrawer() {
     try {
       if (deliverableMode === "VIDEO_LINK") {
         const validUrl = sanitizeHttpUrl(videoUrl)!;
-        await taskSubmissionService.submitLink(activeTask.id, {
+        await taskSubmissionService.submitLink(activeTaskId, {
           url: validUrl,
           notes: notes.trim() || undefined,
         });
@@ -372,7 +385,7 @@ export default function CreatorSubmissionDrawer() {
 
         setUploadProgress(70);
 
-        await taskSubmissionService.submitFile(activeTask.id, {
+        await taskSubmissionService.submitFile(activeTaskId, {
           fileKey: finalFileKey,
           fileUrl: finalFileUrl,
           originalName: finalName,
@@ -710,9 +723,10 @@ export default function CreatorSubmissionDrawer() {
                     {resolved.assigneeName !== "—"
                       ? resolved.assigneeName
                       : "Unassigned"}
+                    {resolved.assigneeEmail ? ` (${resolved.assigneeEmail})` : ""}
                   </p>
                   <p className="text-xs text-amber-700/80 dark:text-amber-300/80 mt-0.5">
-                    Only the assigned staff member can submit deliverables for this task.
+                    You are signed in as {safeString(user?.email, "your account")}. Only the assigned staff member can submit deliverables for this task.
                   </p>
                 </div>
               </div>
