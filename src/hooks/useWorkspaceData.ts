@@ -44,7 +44,8 @@ export function useWorkspaceData() {
   const { user, mounted, isAuthenticated } = useAuth();
   const toast = useToast();
   const mountedRef = useRef(true);
-  const userId = user?.id || "";
+  const userId =
+    user?.id || (user as unknown as { sub?: string } | null)?.sub || "";
   const isCreatorUser = Boolean(user) && !isAdminRole(user?.role);
 
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -99,14 +100,13 @@ export function useWorkspaceData() {
       const payrollData =
         coreResults[3].status === "fulfilled" ? coreResults[3].value : null;
 
-      // Defensive client-side scoping on top of backend scoping
+      // Strict client-side scoping: only show tasks assigned to the logged-in creator
       const scopedTasks = (Array.isArray(rawTasks) ? rawTasks : []).filter(
         (task) => {
-          if (!task) return false;
-          if (!userId) return true;
+          if (!task || !userId) return false;
           const assigneeId =
-            task.assignedToId || task.userId || task.assignedTo?.id;
-          return assigneeId ? assigneeId === userId : true;
+            task.assignedToId || task.userId || task.assignedTo?.id || "";
+          return Boolean(assigneeId && assigneeId === userId);
         }
       );
 

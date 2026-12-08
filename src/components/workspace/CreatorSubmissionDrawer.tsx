@@ -24,11 +24,13 @@ import {
   Layers,
   Download,
   X,
+  User,
 } from "lucide-react";
 import SlidingDrawer from "@/components/common/SlidingDrawer";
 import { Task, TaskSubmission } from "@/types/api.types";
 import taskSubmissionService from "@/services/taskSubmissionService";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
+import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
 import { formatEtb, safeDateTime, safeString } from "@/utils/apiHelpers";
 import {
@@ -51,6 +53,10 @@ function formatFileSize(bytes: number): string {
 
 export default function CreatorSubmissionDrawer() {
   const toast = useToast();
+  const { user } = useAuth();
+  const currentUserId = safeString(
+    user?.id || (user as unknown as { sub?: string } | null)?.sub
+  ).trim();
   const {
     tasks,
     submissionsByTaskId,
@@ -72,14 +78,21 @@ export default function CreatorSubmissionDrawer() {
       SUBMITTED: 2,
     };
     return tasks
-      .filter((t) => t && t.status !== "APPROVED")
+      .filter((t) => {
+        if (!t || t.status === "APPROVED") return false;
+        if (!currentUserId) return false;
+        const assigneeId = safeString(
+          t.assignedToId || t.userId || t.assignedTo?.id
+        ).trim();
+        return Boolean(assigneeId && assigneeId === currentUserId);
+      })
       .sort((a, b) => {
         const pA = priorityOrder[a.status] ?? 9;
         const pB = priorityOrder[b.status] ?? 9;
         if (pA !== pB) return pA - pB;
         return safeString(a.postingDate).localeCompare(safeString(b.postingDate));
       });
-  }, [tasks]);
+  }, [tasks, currentUserId]);
 
   const actionableTasksRef = useRef(actionableTasks);
   const submissionsCacheRef = useRef(submissionsByTaskId);
@@ -105,6 +118,7 @@ export default function CreatorSubmissionDrawer() {
   const [fileUrl, setFileUrl] = useState("");
   const [originalName, setOriginalName] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [showExternalLinkInput, setShowExternalLinkInput] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [notes, setNotes] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
@@ -173,6 +187,7 @@ export default function CreatorSubmissionDrawer() {
       setFileUrl("");
       setOriginalName("");
       setSelectedFile(null);
+      setShowExternalLinkInput(false);
       setIsDragging(false);
       setNotes("");
       setFormError(null);
@@ -295,6 +310,14 @@ export default function CreatorSubmissionDrawer() {
       return;
     }
 
+    const taskAssigneeId = safeString(
+      activeTask.assignedToId || activeTask.userId || activeTask.assignedTo?.id
+    ).trim();
+    if (currentUserId && taskAssigneeId && taskAssigneeId !== currentUserId) {
+      setFormError("Only the assigned staff member can submit to this task.");
+      return;
+    }
+
     if (activeTask.status === "APPROVED") {
       setFormError("This task has already been approved and locked.");
       return;
@@ -309,12 +332,20 @@ export default function CreatorSubmissionDrawer() {
         return;
       }
     } else {
-      const validFile = sanitizeHttpUrl(fileUrl);
-      if (!validFile) {
-        setFormError(
-          "Please enter a valid document or media URL starting with https:// or http://."
-        );
+      const validExternalUrl = sanitizeHttpUrl(fileUrl);
+      if (!selectedFile && !validExternalUrl) {
+        setFormError("Please select a file to upload or attach an external document link.");
         return;
+      }
+      if (selectedFile && !validExternalUrl) {
+        const uploadEndpoint = process.env.NEXT_PUBLIC_UPLOAD_ENDPOINT?.trim();
+        if (!uploadEndpoint) {
+          setShowExternalLinkInput(true);
+          setFormError(
+            "Direct file storage upload is not yet enabled on the server. Please paste a shared document link (Google Drive, Dropbox, etc.) below to submit."
+          );
+          return;
+        }
       }
     }
 
@@ -329,22 +360,54 @@ export default function CreatorSubmissionDrawer() {
           notes: notes.trim() || undefined,
         });
       } else {
-        const validFile = sanitizeHttpUrl(fileUrl)!;
-        const safeName =
+        let finalFileUrl = sanitizeHttpUrl(fileUrl) || "";
+        let finalFileKey = "";
+        let finalName =
           originalName.trim() ||
-          deriveFilenameFromUrl(validFile, "deliverable-document.pdf");
-        const cleanSlug = safeName
-          .toLowerCase()
-          .replace(/[^a-z0-9._-]+/g, "-")
-          .slice(0, 80);
-        const generatedKey = `submissions/${activeTask.id}/${Date.now()}-${
-          cleanSlug || "deliverable"
-        }`;
+          selectedFile?.name ||
+          (finalFileUrl
+            ? deriveFilenameFromUrl(finalFileUrl, "deliverable-document.pdf")
+            : "deliverable-document.pdf");
+
+        const uploadEndpoint = process.env.NEXT_PUBLIC_UPLOAD_ENDPOINT?.trim();
+        if (selectedFile && !finalFileUrl && uploadEndpoint) {
+          const formData = new FormData();
+          formData.append("file", selectedFile);
+          const uploadRes = await fetch(uploadEndpoint, {
+            method: "POST",
+            body: formData,
+          });
+          if (!uploadRes.ok) {
+            throw new Error("File upload failed. Please try again or attach a shared link.");
+          }
+          const uploaded = (await uploadRes.json()) as {
+            fileKey?: string;
+            fileUrl?: string;
+            originalName?: string;
+          };
+          finalFileUrl = safeString(uploaded.fileUrl).trim();
+          finalFileKey = safeString(uploaded.fileKey).trim();
+          finalName = safeString(uploaded.originalName).trim() || finalName;
+        }
+
+        if (!finalFileUrl) {
+          throw new Error("Please attach a shared document link to submit.");
+        }
+
+        if (!finalFileKey) {
+          const cleanSlug = finalName
+            .toLowerCase()
+            .replace(/[^a-z0-9._-]+/g, "-")
+            .slice(0, 80);
+          finalFileKey = `submissions/${activeTask.id}/${Date.now()}-${
+            cleanSlug || "deliverable"
+          }`;
+        }
 
         await taskSubmissionService.submitFile(activeTask.id, {
-          fileKey: generatedKey,
-          fileUrl: validFile,
-          originalName: safeName,
+          fileKey: finalFileKey,
+          fileUrl: finalFileUrl,
+          originalName: finalName,
           notes: notes.trim() || undefined,
         });
       }
@@ -534,6 +597,20 @@ export default function CreatorSubmissionDrawer() {
 
               <div className="p-3.5 rounded-xl bg-bg-app border border-border-subtle">
                 <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
+                  Assigned Creator
+                </span>
+                <p className="font-bold text-text-primary mt-1 flex items-center gap-1.5 truncate">
+                  <User className="w-3.5 h-3.5 text-brand-accent shrink-0" />
+                  <span className="truncate">
+                    {resolved.assigneeName !== "—"
+                      ? resolved.assigneeName
+                      : safeString(user?.name, "Assigned to you")}
+                  </span>
+                </p>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-bg-app border border-border-subtle">
+                <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
                   Service &amp; Tier
                 </span>
                 <p className="font-bold text-text-primary mt-1 truncate">
@@ -699,8 +776,8 @@ export default function CreatorSubmissionDrawer() {
                         )}
                         <span className="font-bold truncate">
                           {deliverableMode === "DOCUMENT_FILE"
-                            ? "Downloadable File Submission (DOCUMENT_FILE)"
-                            : "Video Link Submission (VIDEO_LINK)"}
+                            ? "Document / File Deliverable"
+                            : "Video Link Deliverable"}
                         </span>
                       </div>
                       {resolved.assetProfile.hasDepartment && (
@@ -779,7 +856,7 @@ export default function CreatorSubmissionDrawer() {
                         {/* Drag-and-Drop File Picker */}
                         <div>
                           <label className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">
-                            Select Deliverable File (PDF, DOCX, TXT, ZIP)
+                            Upload Deliverable File
                           </label>
                           <label
                             htmlFor="creator-file-picker"
@@ -794,7 +871,7 @@ export default function CreatorSubmissionDrawer() {
                               const dropped = e.dataTransfer.files?.[0] || null;
                               handlePickedFile(dropped);
                             }}
-                            className={`flex flex-col items-center justify-center gap-1.5 p-4 rounded-xl border-2 border-dashed transition-all cursor-pointer text-center min-h-[96px] ${
+                            className={`flex flex-col items-center justify-center gap-1.5 p-4 rounded-xl border-2 border-dashed transition-all cursor-pointer text-center min-h-[104px] ${
                               isDragging
                                 ? "border-[#8CC63F] bg-[#8CC63F]/10"
                                 : "border-border-subtle bg-bg-surface hover:border-[#8CC63F]/60"
@@ -808,7 +885,7 @@ export default function CreatorSubmissionDrawer() {
                             </span>
                             <span className="text-[11px] text-gray-400">
                               {selectedFile
-                                ? `${formatFileSize(selectedFile.size)} • Ready to link`
+                                ? `${formatFileSize(selectedFile.size)} • Selected for submission`
                                 : "Supports PDF, DOCX, TXT, ZIP, XLSX, PPTX, PNG, JPG"}
                             </span>
                             <input
@@ -823,8 +900,8 @@ export default function CreatorSubmissionDrawer() {
                           </label>
 
                           {selectedFile && (
-                            <div className="mt-2 p-2.5 rounded-xl bg-bg-surface border border-border-subtle flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
+                            <div className="mt-2.5 p-3 rounded-xl bg-bg-surface border border-[#8CC63F]/40 flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2.5 min-w-0">
                                 {renderPreviewIcon(selectedFile.name)}
                                 <div className="min-w-0">
                                   <p className="text-xs font-bold text-text-primary truncate">
@@ -838,56 +915,50 @@ export default function CreatorSubmissionDrawer() {
                               <button
                                 type="button"
                                 onClick={() => handlePickedFile(null)}
-                                className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 cursor-pointer"
-                                aria-label="Clear selected file"
+                                className="min-w-[36px] min-h-[36px] p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-500/10 flex items-center justify-center cursor-pointer"
+                                aria-label="Remove selected file"
                               >
-                                <X className="w-3.5 h-3.5" />
+                                <X className="w-4 h-4" />
                               </button>
                             </div>
                           )}
                         </div>
 
+                        {/* Optional External Document Link Toggle */}
                         <div>
-                          <label
-                            htmlFor="creator-file-url"
-                            className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5"
+                          <button
+                            type="button"
+                            onClick={() => setShowExternalLinkInput((v) => !v)}
+                            className="text-xs font-semibold text-brand-primary dark:text-[#8CC63F] hover:underline cursor-pointer inline-flex items-center gap-1.5 py-1"
                           >
-                            {resolved.assetProfile.fileInputLabel}
-                          </label>
-                          <input
-                            id="creator-file-url"
-                            type="url"
-                            required
-                            value={fileUrl}
-                            onChange={(e) => handleFileUrlChange(e.target.value)}
-                            placeholder={
-                              resolved.assetProfile.fileInputPlaceholder
-                            }
-                            className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-border-subtle bg-bg-surface text-xs sm:text-sm font-mono text-text-primary outline-none focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
-                          />
-                          <p className="text-[10px] text-gray-400 mt-1">
-                            Paste the public or signed download URL (Google Drive, Dropbox, CDN) required by{" "}
-                            <span className="font-mono">POST /tasks/&#123;taskId&#125;/submissions/file</span>.
-                          </p>
-                        </div>
+                            <LinkIcon className="w-3.5 h-3.5" />
+                            <span>
+                              {showExternalLinkInput
+                                ? "Hide external document link"
+                                : "Or attach an external document link instead"}
+                            </span>
+                          </button>
 
-                        <div>
-                          <label
-                            htmlFor="creator-file-name"
-                            className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5"
-                          >
-                            Deliverable Filename
-                          </label>
-                          <input
-                            id="creator-file-name"
-                            type="text"
-                            value={originalName}
-                            onChange={(e) => setOriginalName(e.target.value)}
-                            placeholder={
-                              resolved.assetProfile.fileNamePlaceholder
-                            }
-                            className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-border-subtle bg-bg-surface text-xs sm:text-sm text-text-primary outline-none focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
-                          />
+                          {showExternalLinkInput && (
+                            <div className="mt-2 space-y-2.5">
+                              <input
+                                id="creator-file-url"
+                                type="url"
+                                value={fileUrl}
+                                onChange={(e) => handleFileUrlChange(e.target.value)}
+                                placeholder="https://drive.google.com/file/..."
+                                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-border-subtle bg-bg-surface text-xs sm:text-sm font-mono text-text-primary outline-none focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
+                              />
+                              <input
+                                id="creator-file-name"
+                                type="text"
+                                value={originalName}
+                                onChange={(e) => setOriginalName(e.target.value)}
+                                placeholder="Optional display filename (e.g. final-script.pdf)"
+                                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-border-subtle bg-bg-surface text-xs sm:text-sm text-text-primary outline-none focus:border-brand-accent focus:ring-1 focus:ring-brand-accent"
+                              />
+                            </div>
+                          )}
                         </div>
 
                         {validatedFilePreview && (
