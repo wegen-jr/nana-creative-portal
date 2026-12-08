@@ -14,17 +14,34 @@ import {
   Banknote,
   Layers,
   Send,
+  ChevronLeft,
   ChevronRight,
   AlertCircle,
+  LayoutGrid,
+  Columns3,
+  List,
+  CalendarOff,
 } from "lucide-react";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { formatEtb, safeString } from "@/utils/apiHelpers";
 import {
   getDynamicTaskStatusOptions,
   getLatestRevisionFeedback,
+  getTaskDueDateKey,
   getTaskStatusMeta,
   resolveTaskDetails,
 } from "@/utils/workspaceHelpers";
+import {
+  formatMonthHeading,
+  formatWeekRangeHeading,
+  getMonthGridDays,
+  getWeekDays,
+} from "@/utils/scheduleHelpers";
+import CreatorTasksMonthlyCalendar from "@/components/tasks/CreatorTasksMonthlyCalendar";
+import CreatorTasksWeeklyBoard from "@/components/tasks/CreatorTasksWeeklyBoard";
+import CreatorCalendarTaskCard from "@/components/tasks/CreatorCalendarTaskCard";
+
+type TaskViewMode = "monthly" | "weekly" | "list";
 
 export default function MyAssignedTasksPage() {
   const {
@@ -39,12 +56,38 @@ export default function MyAssignedTasksPage() {
     loadError,
     refreshWorkspace,
     openSubmitDrawer,
-    openDetailsDrawer,
   } = useWorkspace();
 
+  const [viewMode, setViewMode] = useState<TaskViewMode>("monthly");
+  const [anchorDate, setAnchorDate] = useState<Date>(() => new Date());
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [urgentOnly, setUrgentOnly] = useState(false);
+
+  const weekDays = useMemo(() => getWeekDays(anchorDate), [anchorDate]);
+  const monthGridDays = useMemo(
+    () => getMonthGridDays(anchorDate),
+    [anchorDate]
+  );
+
+  const periodHeading =
+    viewMode === "weekly"
+      ? formatWeekRangeHeading(weekDays)
+      : formatMonthHeading(anchorDate);
+
+  const navigatePeriod = (direction: -1 | 0 | 1) => {
+    if (direction === 0) {
+      setAnchorDate(new Date());
+      return;
+    }
+    const next = new Date(anchorDate);
+    if (viewMode === "weekly") {
+      next.setDate(next.getDate() + direction * 7);
+    } else {
+      next.setMonth(next.getMonth() + direction);
+    }
+    setAnchorDate(next);
+  };
 
   const statusCounts = useMemo(() => {
     const counts: Record<string, number> = {
@@ -97,7 +140,14 @@ export default function MyAssignedTasksPage() {
     companiesMap,
     servicesMap,
     tiersMap,
+    payrollTasksMap,
+    submissionsByTaskId,
   ]);
+
+  const unscheduledTasks = useMemo(
+    () => filteredTasks.filter((task) => !getTaskDueDateKey(task)),
+    [filteredTasks]
+  );
 
   const statusPills = useMemo(
     () => [
@@ -233,7 +283,156 @@ export default function MyAssignedTasksPage() {
         </div>
       </div>
 
-      {/* Tasks Table (Desktop) & Stacked Cards (Mobile/Tablet) */}
+      {/* Calendar Navigation & View Switcher Bar */}
+      <div className="rounded-2xl bg-bg-surface/95 backdrop-blur-md border border-border-subtle p-3.5 sm:p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+        {/* Left: Period Navigation + Range Label */}
+        {viewMode !== "list" ? (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex items-center rounded-xl border border-border-subtle bg-bg-app p-1">
+              <button
+                type="button"
+                onClick={() => navigatePeriod(-1)}
+                className="min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] rounded-lg hover:bg-bg-surface text-text-primary flex items-center justify-center transition-colors cursor-pointer"
+                aria-label="Previous period"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigatePeriod(0)}
+                className="min-h-[44px] sm:min-h-[38px] px-3 rounded-lg hover:bg-bg-surface text-xs font-extrabold text-text-primary transition-colors cursor-pointer"
+              >
+                {viewMode === "weekly" ? "This Week" : "Today"}
+              </button>
+              <button
+                type="button"
+                onClick={() => navigatePeriod(1)}
+                className="min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] rounded-lg hover:bg-bg-surface text-text-primary flex items-center justify-center transition-colors cursor-pointer"
+                aria-label="Next period"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            <h2 className="text-sm sm:text-base font-extrabold text-text-primary tracking-tight px-1">
+              {periodHeading}
+            </h2>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 px-1">
+            <span className="text-xs font-bold text-gray-500 dark:text-gray-400">
+              Showing {filteredTasks.length} assigned{" "}
+              {filteredTasks.length === 1 ? "task" : "tasks"}
+            </span>
+          </div>
+        )}
+
+        {/* Right: Segmented View Switcher */}
+        <div className="inline-flex flex-wrap items-center rounded-xl border border-border-subtle bg-bg-app p-1 self-start lg:self-auto">
+          <button
+            type="button"
+            onClick={() => setViewMode("monthly")}
+            className={`min-h-[44px] sm:min-h-[38px] px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+              viewMode === "monthly"
+                ? "bg-[#0B3B24] text-[#8CC63F] shadow-xs"
+                : "text-gray-500 hover:text-text-primary"
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            <span>Monthly Calendar</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("weekly")}
+            className={`min-h-[44px] sm:min-h-[38px] px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+              viewMode === "weekly"
+                ? "bg-[#0B3B24] text-[#8CC63F] shadow-xs"
+                : "text-gray-500 hover:text-text-primary"
+            }`}
+          >
+            <Columns3 className="w-3.5 h-3.5" />
+            <span>Weekly Board</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("list")}
+            className={`min-h-[44px] sm:min-h-[38px] px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+              viewMode === "list"
+                ? "bg-[#0B3B24] text-[#8CC63F] shadow-xs"
+                : "text-gray-500 hover:text-text-primary"
+            }`}
+          >
+            <List className="w-3.5 h-3.5" />
+            <span>List View</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Active View: Monthly Calendar, Weekly Board, or List View */}
+      {viewMode === "monthly" && (
+        <CreatorTasksMonthlyCalendar
+          anchorDate={anchorDate}
+          monthGridDays={monthGridDays}
+          tasks={filteredTasks}
+          submissionsByTaskId={submissionsByTaskId}
+          companiesMap={companiesMap}
+          servicesMap={servicesMap}
+          tiersMap={tiersMap}
+          payrollTasksMap={payrollTasksMap}
+          loading={loading}
+          onSelectTask={(task) => openSubmitDrawer({ task, focusForm: true })}
+        />
+      )}
+
+      {viewMode === "weekly" && (
+        <CreatorTasksWeeklyBoard
+          weekDays={weekDays}
+          tasks={filteredTasks}
+          submissionsByTaskId={submissionsByTaskId}
+          companiesMap={companiesMap}
+          servicesMap={servicesMap}
+          tiersMap={tiersMap}
+          payrollTasksMap={payrollTasksMap}
+          loading={loading}
+          onSelectTask={(task) => openSubmitDrawer({ task, focusForm: true })}
+        />
+      )}
+
+      {/* Unscheduled / No Due Date Strip (Calendar & Weekly modes) */}
+      {viewMode !== "list" && !loading && unscheduledTasks.length > 0 && (
+        <div className="rounded-2xl bg-bg-surface border border-border-subtle p-4 sm:p-5 shadow-xs space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CalendarOff className="w-4 h-4 text-[#8CC63F]" />
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-text-primary">
+                Unscheduled / No Due Date
+              </h3>
+            </div>
+            <span className="px-2 py-0.5 rounded-full bg-bg-app border border-border-subtle text-[10px] font-mono font-bold text-gray-500 dark:text-gray-400">
+              {unscheduledTasks.length}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+            {unscheduledTasks.map((task) => (
+              <CreatorCalendarTaskCard
+                key={task.id}
+                task={task}
+                submissions={submissionsByTaskId[task.id]}
+                companiesMap={companiesMap}
+                servicesMap={servicesMap}
+                tiersMap={tiersMap}
+                payrollTasksMap={payrollTasksMap}
+                onSelect={(selected) =>
+                  openSubmitDrawer({ task: selected, focusForm: true })
+                }
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {viewMode === "list" && (
       <div className="bg-bg-surface rounded-2xl border border-border-subtle shadow-sm overflow-hidden transition-colors">
         {/* Desktop Data Table */}
         <div className="hidden lg:block w-full max-w-full overflow-x-auto">
@@ -295,7 +494,7 @@ export default function MyAssignedTasksPage() {
                   return (
                     <tr
                       key={task.id}
-                      onClick={() => openDetailsDrawer({ task })}
+                      onClick={() => openSubmitDrawer({ task, focusForm: true })}
                       className="hover:bg-border-subtle/25 transition-colors group cursor-pointer"
                     >
                       <td className="py-3 px-3.5 xl:px-5">
@@ -387,7 +586,7 @@ export default function MyAssignedTasksPage() {
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => openDetailsDrawer({ task })}
+                            onClick={() => openSubmitDrawer({ task, focusForm: true })}
                             className="min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-gray-600 dark:text-gray-300 hover:text-brand-primary dark:hover:text-brand-accent hover:bg-brand-primary/5 dark:hover:bg-brand-accent/10 transition-colors inline-flex items-center gap-1 cursor-pointer"
                           >
                             <span>Details</span>
@@ -465,7 +664,7 @@ export default function MyAssignedTasksPage() {
               return (
                 <div
                   key={task.id}
-                  onClick={() => openDetailsDrawer({ task })}
+                  onClick={() => openSubmitDrawer({ task, focusForm: true })}
                   className="p-4 sm:p-5 space-y-3 cursor-pointer hover:bg-border-subtle/20 transition-colors"
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -531,7 +730,7 @@ export default function MyAssignedTasksPage() {
                     >
                       <button
                         type="button"
-                        onClick={() => openDetailsDrawer({ task })}
+                        onClick={() => openSubmitDrawer({ task, focusForm: true })}
                         className="min-h-[44px] px-2.5 text-xs font-semibold text-gray-500 dark:text-gray-300 hover:text-brand-accent cursor-pointer"
                       >
                         Details
@@ -564,6 +763,7 @@ export default function MyAssignedTasksPage() {
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

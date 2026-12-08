@@ -339,11 +339,9 @@ export default function CreatorSubmissionDrawer() {
       setOriginalName("");
       setNotes("");
       setShowForm(false);
+      closeSubmitDrawer();
 
-      await Promise.allSettled([
-        loadTaskSubmissions(activeTask.id),
-        refreshWorkspace(false),
-      ]);
+      await refreshWorkspace(false);
     } catch (err: unknown) {
       toast.handleApiError(err);
       setUploadProgress(0);
@@ -382,7 +380,7 @@ export default function CreatorSubmissionDrawer() {
           ? `${resolved.companyName} • ${resolved.serviceName} (${resolved.tierName})`
           : "Select an assigned task and deliver your finished cut or asset."
       }
-      widthClass="sm:max-w-xl lg:w-[46vw] lg:max-w-3xl"
+      widthClass="sm:max-w-xl"
     >
       <div className="space-y-6">
         {/* Global Task Selector when launched from Header CTA or Submissions page */}
@@ -628,7 +626,7 @@ export default function CreatorSubmissionDrawer() {
                 </div>
                 <div>
                   <p className="text-xs sm:text-sm font-extrabold text-[#8CC63F]">
-                    Deliverable Approved &amp; Rate Locked
+                    Approved &amp; Locked for Payroll
                   </p>
                   <p className="text-xs text-gray-200 mt-0.5">
                     This task has been signed off for {formatEtb(resolved.rateEtb)} in the active payout cycle.

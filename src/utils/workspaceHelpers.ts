@@ -202,8 +202,10 @@ function formatMetadataLabel(rawKey: string): string {
 }
 
 function parseDeadlineDate(task: Task): Date | null {
-  if (task.deadline) {
-    const parsed = new Date(task.deadline);
+  const rawDue =
+    (task as Task & { dueDate?: string }).dueDate || task.deadline;
+  if (rawDue) {
+    const parsed = new Date(rawDue);
     if (!Number.isNaN(parsed.getTime())) {
       return parsed;
     }
@@ -225,6 +227,29 @@ function parseDeadlineDate(task: Task): Date | null {
     }
   }
   return null;
+}
+
+export function getTaskDueDateKey(task: Task): string {
+  const rawDue =
+    (task as Task & { dueDate?: string }).dueDate || task.deadline;
+  if (rawDue) {
+    const str = safeString(rawDue).trim();
+    const isoMatch = str.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (isoMatch) return isoMatch[1];
+    const parsed = new Date(str);
+    if (!Number.isNaN(parsed.getTime())) {
+      const y = parsed.getFullYear();
+      const m = String(parsed.getMonth() + 1).padStart(2, "0");
+      const d = String(parsed.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+  }
+  const derived = parseDeadlineDate(task);
+  if (!derived) return "";
+  const y = derived.getFullYear();
+  const m = String(derived.getMonth() + 1).padStart(2, "0");
+  const d = String(derived.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 export function resolveTaskDetails(
