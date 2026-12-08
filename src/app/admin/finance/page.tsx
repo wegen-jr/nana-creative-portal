@@ -41,6 +41,7 @@ import taskService from "@/services/taskService";
 import serviceDepartmentService from "@/services/serviceDepartmentService";
 import userService from "@/services/userService";
 import { useToast } from "@/contexts/ToastContext";
+import { useAuth } from "@/hooks/useAuth";
 import {
   extractErrorMessage,
   formatEtb,
@@ -116,6 +117,7 @@ function normalizeBreakdownEntries(
 
 export default function AdminFinancePage() {
   const toast = useToast();
+  const { user } = useAuth();
   const mountedRef = useRef(true);
 
   const now = new Date();
@@ -255,6 +257,18 @@ export default function AdminFinancePage() {
 
   useEffect(() => {
     mountedRef.current = true;
+    try {
+      [
+        "nana_finance_revenues",
+        "nana_finance_expenses",
+        "nana_revenues",
+        "nana_expenses",
+        "finance_revenues",
+        "finance_expenses",
+      ].forEach((k) => window.localStorage.removeItem(k));
+    } catch {
+      // ignore storage errors
+    }
     void loadFinanceData(false);
     return () => {
       mountedRef.current = false;
@@ -367,8 +381,13 @@ export default function AdminFinancePage() {
       })
       .reduce((sum, r) => sum + pickMonetaryAmount(r.amount), 0);
 
+    const settledRevenueEtb = revenues
+      .filter((r) => safeString(r.status).toUpperCase() === "RECEIVED")
+      .reduce((sum, r) => sum + pickMonetaryAmount(r.amount), 0);
+
     return {
       totalRevenueEtb,
+      settledRevenueEtb,
       operationalExpensesEtb,
       totalExpensesEtb,
       netProfitEtb,
@@ -478,13 +497,15 @@ export default function AdminFinancePage() {
     try {
       await exportFinancialStatementPdf({
         periodLabel: `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`,
-        totalRevenueEtb: kpis.totalRevenueEtb,
+        preparedByName: safeString(user?.name).trim() || "Finance Officer",
+        grossRevenueEtb: kpis.totalRevenueEtb,
+        settledRevenueEtb: kpis.settledRevenueEtb,
+        pendingReceivablesEtb: kpis.pendingReceivablesEtb,
         operationalExpensesEtb: kpis.operationalExpensesEtb,
         payrollEtb: kpis.payrollEtb,
         payrollApprovedCount: kpis.payrollCount,
-        totalExpensesEtb: kpis.totalExpensesEtb,
+        totalExpenditureEtb: kpis.totalExpensesEtb,
         netBalanceEtb: kpis.netProfitEtb,
-        pendingReceivablesEtb: kpis.pendingReceivablesEtb,
         revenues: filteredRevenues,
         expenses: filteredExpenses,
         payrollTasks: hydratedPayroll.tasks,
@@ -501,7 +522,11 @@ export default function AdminFinancePage() {
   const handleDownloadReceipt = async (rev: RevenueRecord) => {
     try {
       const { name, company } = resolveRevenueCompany(rev);
-      await exportRevenueReceiptPdf(rev, name, company);
+      const seq = Math.max(
+        1,
+        revenues.findIndex((r) => String(r.id) === String(rev.id)) + 1
+      );
+      await exportRevenueReceiptPdf(rev, name, company, seq);
       toast.success("Official Receipt PDF downloaded");
     } catch (err: unknown) {
       toast.handleApiError(err);
@@ -510,7 +535,11 @@ export default function AdminFinancePage() {
 
   const handleDownloadVoucher = async (exp: ExpenseRecord) => {
     try {
-      await exportExpenseVoucherPdf(exp);
+      const seq = Math.max(
+        1,
+        expenses.findIndex((e) => String(e.id) === String(exp.id)) + 1
+      );
+      await exportExpenseVoucherPdf(exp, seq);
       toast.success("Expense Voucher PDF downloaded");
     } catch (err: unknown) {
       toast.handleApiError(err);
