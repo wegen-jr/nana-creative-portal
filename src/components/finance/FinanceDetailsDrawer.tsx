@@ -7,6 +7,7 @@ import {
   CreditCard,
   Edit3,
   ExternalLink,
+  FileDown,
   Hash,
   Receipt,
   Store,
@@ -26,6 +27,8 @@ interface FinanceDetailsDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   context: FinanceDetailsContext | null;
+  resolvedClientName?: string;
+  onDownloadPdf?: (ctx: FinanceDetailsContext) => void;
   onEdit: (ctx: FinanceDetailsContext) => void;
   onDelete: (ctx: FinanceDetailsContext) => void;
 }
@@ -48,6 +51,8 @@ export default function FinanceDetailsDrawer({
   isOpen,
   onClose,
   context,
+  resolvedClientName,
+  onDownloadPdf,
   onEdit,
   onDelete,
 }: FinanceDetailsDrawerProps) {
@@ -70,7 +75,7 @@ export default function FinanceDetailsDrawer({
   const record = context.record;
   const counterpartyLabel = isRevenue ? "Client / Source" : "Vendor / Payee";
   const counterpartyValue = isRevenue
-    ? (record as RevenueRecord).source
+    ? resolvedClientName || (record as RevenueRecord).source
     : (record as ExpenseRecord).vendor;
   const dateValue = isRevenue
     ? (record as RevenueRecord).revenueDate
@@ -198,6 +203,20 @@ export default function FinanceDetailsDrawer({
             {safeString(record.notes).trim() || "No additional notes recorded."}
           </p>
         </div>
+
+        {/* Official PDF Receipt / Voucher Download */}
+        {onDownloadPdf && (
+          <button
+            type="button"
+            onClick={() => onDownloadPdf(context)}
+            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#8CC63F]/50 bg-[#8CC63F]/10 hover:bg-[#8CC63F]/20 text-[#0B3B24] dark:text-[#8CC63F] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+          >
+            <FileDown className="w-4 h-4" />
+            <span>
+              {isRevenue ? "Download Receipt PDF" : "Download Voucher PDF"}
+            </span>
+          </button>
+        )}
 
         {/* Actions */}
         <div className="pt-4 border-t border-border-subtle flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">

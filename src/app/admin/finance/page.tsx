@@ -10,6 +10,7 @@ import {
   Calendar,
   Edit3,
   ExternalLink,
+  FileDown,
   Landmark,
   Plus,
   Receipt,
@@ -28,10 +29,17 @@ import {
   MonthlyFinanceSummary,
   ProfitLossReport,
   RevenueRecord,
+  ServiceDepartment,
+  ServiceTier,
+  Task,
+  UserResponseDto,
 } from "@/types/api.types";
 import financeService from "@/services/financeService";
 import companyService from "@/services/companyService";
 import payrollService from "@/services/payrollService";
+import taskService from "@/services/taskService";
+import serviceDepartmentService from "@/services/serviceDepartmentService";
+import userService from "@/services/userService";
 import { useToast } from "@/contexts/ToastContext";
 import {
   extractErrorMessage,
@@ -43,6 +51,11 @@ import {
 } from "@/utils/apiHelpers";
 import { formatEnumLabel, sanitizeHttpUrl } from "@/utils/workspaceHelpers";
 import { hydratePayrollData } from "@/utils/payrollHydration";
+import {
+  exportExpenseVoucherPdf,
+  exportFinancialStatementPdf,
+  exportRevenueReceiptPdf,
+} from "@/utils/financePdfExport";
 import AnimatedCounter from "@/components/dashboard/AnimatedCounter";
 import ConfirmationModal from "@/components/common/ConfirmationModal";
 import RevenueDrawer from "@/components/finance/RevenueDrawer";
@@ -116,6 +129,12 @@ export default function AdminFinancePage() {
   const [revenues, setRevenues] = useState<RevenueRecord[]>([]);
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [servicesMap, setServicesMap] = useState<
+    Record<string, ServiceDepartment>
+  >({});
+  const [tiersMap, setTiersMap] = useState<Record<string, ServiceTier>>({});
+  const [usersMap, setUsersMap] = useState<Record<string, UserResponseDto>>({});
   const [payroll, setPayroll] = useState<CurrentPayrollCycleResponse | null>(
     null
   );
@@ -127,6 +146,7 @@ export default function AdminFinancePage() {
 
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // Filters
@@ -162,6 +182,9 @@ export default function AdminFinancePage() {
         financeService.getMonthlyExpenseSummary(selectedYear, selectedMonth),
         companyService.getAllCompanies(),
         payrollService.getCurrentCycle(),
+        taskService.getAllTasks(),
+        serviceDepartmentService.getAllServices(true),
+        userService.getAllUsers(),
       ]);
 
       if (!mountedRef.current) return;
@@ -193,6 +216,36 @@ export default function AdminFinancePage() {
       );
       setCompanies(settledValue(results[5], []));
       setPayroll(results[6].status === "fulfilled" ? results[6].value : null);
+      setTasks(settledValue(results[7], []));
+
+      const fetchedServices = settledValue(results[8], []);
+      const sMap: Record<string, ServiceDepartment> = {};
+      const tMap: Record<string, ServiceTier> = {};
+      if (Array.isArray(fetchedServices)) {
+        fetchedServices.forEach((s) => {
+          if (!s?.id) return;
+          sMap[s.id] = s;
+          const tiers = Array.isArray(s.tiers)
+            ? s.tiers
+            : Array.isArray(s.pricingTiers)
+            ? s.pricingTiers
+            : [];
+          tiers.forEach((t) => {
+            if (t?.id) tMap[t.id] = t;
+          });
+        });
+      }
+      setServicesMap(sMap);
+      setTiersMap(tMap);
+
+      const fetchedUsers = settledValue(results[9], []);
+      const uMap: Record<string, UserResponseDto> = {};
+      if (Array.isArray(fetchedUsers)) {
+        fetchedUsers.forEach((u) => {
+          if (u?.id) uMap[u.id] = u;
+        });
+      }
+      setUsersMap(uMap);
 
       setLoading(false);
       setIsRefreshing(false);
@@ -208,12 +261,66 @@ export default function AdminFinancePage() {
     };
   }, [loadFinanceData]);
 
+  const companiesMap = useMemo(() => {
+    const map: Record<string, Company> = {};
+    companies.forEach((c) => {
+      if (c?.id) map[c.id] = c;
+    });
+    return map;
+  }, [companies]);
+
+  const resolveRevenueCompany = useCallback(
+    (rev: RevenueRecord): { name: string; company?: Company } => {
+      const ext = rev as RevenueRecord & {
+        companyId?: string;
+        company?: Company;
+      };
+      if (ext.company?.companyName) {
+        return { name: ext.company.companyName, company: ext.company };
+      }
+      if (ext.companyId && companiesMap[ext.companyId]) {
+        return {
+          name: companiesMap[ext.companyId].companyName,
+          company: companiesMap[ext.companyId],
+        };
+      }
+      if (rev.source && companiesMap[rev.source]) {
+        return {
+          name: companiesMap[rev.source].companyName,
+          company: companiesMap[rev.source],
+        };
+      }
+      const matchedByName = companies.find(
+        (c) =>
+          c.companyName.trim().toLowerCase() ===
+          safeString(rev.source).trim().toLowerCase()
+      );
+      if (matchedByName) {
+        return { name: matchedByName.companyName, company: matchedByName };
+      }
+      return { name: safeString(rev.source, "—") };
+    },
+    [companies, companiesMap]
+  );
+
   // Reset tab-specific filters on tab switch
   const handleTabChange = (tab: FinanceTab) => {
     setActiveTab(tab);
     setStatusFilter("ALL");
     setCategoryFilter("ALL");
   };
+
+  const hydratedPayroll = useMemo(
+    () =>
+      hydratePayrollData(payroll, {
+        tasks,
+        companiesMap,
+        servicesMap,
+        tiersMap,
+        usersMap,
+      }),
+    [payroll, tasks, companiesMap, servicesMap, tiersMap, usersMap]
+  );
 
   // KPI calculations strictly from live backend data in pure ETB
   const kpis = useMemo(() => {
@@ -226,52 +333,50 @@ export default function AdminFinancePage() {
       .reduce((sum, e) => sum + pickMonetaryAmount(e.amount), 0);
 
     const totalRevenueEtb =
-      profitLoss !== null
+      profitLoss !== null &&
+      (profitLoss.totalRevenue !== undefined ||
+        profitLoss.totalRevenues !== undefined ||
+        profitLoss.receivedRevenue !== undefined)
         ? pickMonetaryAmount(
             profitLoss.totalRevenue,
             profitLoss.totalRevenues,
-            profitLoss.receivedRevenue,
-            revSumAll
+            profitLoss.receivedRevenue
           )
         : revSumAll;
 
-    const totalExpensesEtb =
-      profitLoss !== null
+    const operationalExpensesEtb =
+      profitLoss !== null &&
+      (profitLoss.totalExpenses !== undefined ||
+        profitLoss.totalExpense !== undefined ||
+        profitLoss.paidExpenses !== undefined)
         ? pickMonetaryAmount(
             profitLoss.totalExpenses,
             profitLoss.totalExpense,
-            profitLoss.paidExpenses,
-            expSumAll
+            profitLoss.paidExpenses
           )
         : expSumAll;
 
-    const netProfitEtb =
-      profitLoss !== null &&
-      (profitLoss.netProfit !== undefined ||
-        profitLoss.netBalance !== undefined ||
-        profitLoss.profit !== undefined)
-        ? pickMonetaryAmount(
-            profitLoss.netProfit,
-            profitLoss.netBalance,
-            profitLoss.profit
-          )
-        : totalRevenueEtb - totalExpensesEtb;
+    const payrollEtb = hydratedPayroll.totalEtb;
+    const totalExpensesEtb = operationalExpensesEtb + payrollEtb;
+    const netProfitEtb = totalRevenueEtb - totalExpensesEtb;
 
     const pendingReceivablesEtb = revenues
-      .filter((r) => safeString(r.status).toUpperCase() === "PENDING")
+      .filter((r) => {
+        const st = safeString(r.status).toUpperCase();
+        return st === "PENDING" || st === "UNPAID";
+      })
       .reduce((sum, r) => sum + pickMonetaryAmount(r.amount), 0);
-
-    const hydratedPayroll = hydratePayrollData(payroll, {});
 
     return {
       totalRevenueEtb,
+      operationalExpensesEtb,
       totalExpensesEtb,
       netProfitEtb,
       pendingReceivablesEtb,
-      payrollEtb: hydratedPayroll.totalEtb,
+      payrollEtb,
       payrollCount: hydratedPayroll.approvedCount,
     };
-  }, [revenues, expenses, profitLoss, payroll]);
+  }, [revenues, expenses, profitLoss, hydratedPayroll]);
 
   // Dynamic category options
   const revenueCategories = useMemo(() => {
@@ -368,6 +473,58 @@ export default function AdminFinancePage() {
     }
   };
 
+  const handleExportReport = async () => {
+    setIsExportingPdf(true);
+    try {
+      await exportFinancialStatementPdf({
+        periodLabel: `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`,
+        totalRevenueEtb: kpis.totalRevenueEtb,
+        operationalExpensesEtb: kpis.operationalExpensesEtb,
+        payrollEtb: kpis.payrollEtb,
+        payrollApprovedCount: kpis.payrollCount,
+        totalExpensesEtb: kpis.totalExpensesEtb,
+        netBalanceEtb: kpis.netProfitEtb,
+        pendingReceivablesEtb: kpis.pendingReceivablesEtb,
+        revenues: filteredRevenues,
+        expenses: filteredExpenses,
+        payrollTasks: hydratedPayroll.tasks,
+        resolveClientName: (rev) => resolveRevenueCompany(rev).name,
+      });
+      toast.success("Executive Financial Report PDF downloaded");
+    } catch (err: unknown) {
+      toast.handleApiError(err);
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const handleDownloadReceipt = async (rev: RevenueRecord) => {
+    try {
+      const { name, company } = resolveRevenueCompany(rev);
+      await exportRevenueReceiptPdf(rev, name, company);
+      toast.success("Official Receipt PDF downloaded");
+    } catch (err: unknown) {
+      toast.handleApiError(err);
+    }
+  };
+
+  const handleDownloadVoucher = async (exp: ExpenseRecord) => {
+    try {
+      await exportExpenseVoucherPdf(exp);
+      toast.success("Expense Voucher PDF downloaded");
+    } catch (err: unknown) {
+      toast.handleApiError(err);
+    }
+  };
+
+  const handleDownloadFromDrawer = (ctx: FinanceDetailsContext) => {
+    if (ctx.kind === "revenue") {
+      void handleDownloadReceipt(ctx.record);
+    } else {
+      void handleDownloadVoucher(ctx.record);
+    }
+  };
+
   const revBreakdown = useMemo(
     () =>
       normalizeBreakdownEntries(
@@ -434,6 +591,16 @@ export default function AdminFinancePage() {
               }`}
             />
             <span>Refresh</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleExportReport()}
+            disabled={isExportingPdf || loading}
+            className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#8CC63F]/50 bg-[#8CC63F]/10 hover:bg-[#8CC63F]/20 text-[#0B3B24] dark:text-[#8CC63F] text-xs font-extrabold flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <FileDown className="w-4 h-4" />
+            <span>{isExportingPdf ? "Exporting..." : "Export PDF Report"}</span>
           </button>
 
           <button
@@ -754,84 +921,111 @@ export default function AdminFinancePage() {
                   </tr>
                 ) : filteredRevenues.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-14 text-center text-gray-400">
-                      No revenue entries match your filters.
+                    <td colSpan={6} className="py-14 text-center">
+                      <div className="max-w-sm mx-auto space-y-3">
+                        <p className="text-xs text-gray-400">
+                          No revenue entries match your filters.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRevenueToEdit(null);
+                            setIsRevenueDrawerOpen(true);
+                          }}
+                          className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0B3B24] hover:bg-[#8CC63F] text-white hover:text-[#0B3B24] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Record Revenue</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ) : (
-                  filteredRevenues.map((rev) => (
-                    <tr
-                      key={rev.id}
-                      onClick={() =>
-                        setDetailsContext({ kind: "revenue", record: rev })
-                      }
-                      className="hover:bg-border-subtle/25 transition-colors cursor-pointer"
-                    >
-                      <td className="py-3.5 px-4">
-                        <p className="font-bold text-text-primary text-sm truncate max-w-xs">
-                          {safeString(rev.title, "—")}
-                        </p>
-                        {rev.category && (
-                          <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-bg-app border border-border-subtle text-[10px] font-bold text-gray-500 dark:text-gray-300">
-                            <Tag className="w-2.5 h-2.5 text-[#8CC63F]" />
-                            <span>{rev.category}</span>
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 font-semibold text-text-primary whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Building2 className="w-3.5 h-3.5 text-[#8CC63F]" />
-                          <span>{safeString(rev.source, "—")}</span>
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4 font-mono text-gray-500 dark:text-gray-300 whitespace-nowrap">
-                        {safeDate(rev.revenueDate)}
-                      </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono font-bold">
-                          <Banknote className="w-3.5 h-3.5" />
-                          <span>{formatEtb(rev.amount)}</span>
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${getFinanceStatusBadgeClass(
-                            rev.status
-                          )}`}
-                        >
-                          {formatEnumLabel(rev.status)}
-                        </span>
-                      </td>
-                      <td
-                        className="py-3.5 px-4 text-right whitespace-nowrap"
-                        onClick={(e) => e.stopPropagation()}
+                  filteredRevenues.map((rev) => {
+                    const clientName = resolveRevenueCompany(rev).name;
+                    return (
+                      <tr
+                        key={rev.id}
+                        onClick={() =>
+                          setDetailsContext({ kind: "revenue", record: rev })
+                        }
+                        className="hover:bg-border-subtle/25 transition-colors cursor-pointer"
                       >
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setRevenueToEdit(rev);
-                              setIsRevenueDrawerOpen(true);
-                            }}
-                            className="min-h-[40px] min-w-[40px] p-2 rounded-lg text-gray-500 hover:text-[#8CC63F] hover:bg-bg-app cursor-pointer inline-flex items-center justify-center"
-                            aria-label="Edit revenue"
+                        <td className="py-3.5 px-4">
+                          <p className="font-bold text-text-primary text-sm truncate max-w-xs">
+                            {safeString(rev.title, "—")}
+                          </p>
+                          {rev.category && (
+                            <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-bg-app border border-border-subtle text-[10px] font-bold text-gray-500 dark:text-gray-300">
+                              <Tag className="w-2.5 h-2.5 text-[#8CC63F]" />
+                              <span>{rev.category}</span>
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 font-semibold text-text-primary whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Building2 className="w-3.5 h-3.5 text-[#8CC63F]" />
+                            <span>{clientName}</span>
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 font-mono text-gray-500 dark:text-gray-300 whitespace-nowrap">
+                          {safeDate(rev.revenueDate)}
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono font-bold">
+                            <Banknote className="w-3.5 h-3.5" />
+                            <span>{formatEtb(rev.amount)}</span>
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${getFinanceStatusBadgeClass(
+                              rev.status
+                            )}`}
                           >
-                            <Edit3 className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDeleteTarget({ kind: "revenue", record: rev })
-                            }
-                            className="min-h-[40px] min-w-[40px] p-2 rounded-lg text-gray-500 hover:text-red-500 hover:bg-red-500/10 cursor-pointer inline-flex items-center justify-center"
-                            aria-label="Delete revenue"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                            {formatEnumLabel(rev.status)}
+                          </span>
+                        </td>
+                        <td
+                          className="py-3.5 px-4 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => void handleDownloadReceipt(rev)}
+                              className="min-h-[40px] px-2.5 py-1.5 rounded-lg bg-[#8CC63F]/10 hover:bg-[#8CC63F]/20 text-[#0B3B24] dark:text-[#8CC63F] text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+                              title="Download Receipt PDF"
+                            >
+                              <FileDown className="w-3.5 h-3.5" />
+                              <span>Receipt PDF</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRevenueToEdit(rev);
+                                setIsRevenueDrawerOpen(true);
+                              }}
+                              className="min-h-[40px] min-w-[40px] p-2 rounded-lg text-gray-500 hover:text-[#8CC63F] hover:bg-bg-app cursor-pointer inline-flex items-center justify-center"
+                              aria-label="Edit revenue"
+                            >
+                              <Edit3 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDeleteTarget({ kind: "revenue", record: rev })
+                              }
+                              className="min-h-[40px] min-w-[40px] p-2 rounded-lg text-gray-500 hover:text-red-500 hover:bg-red-500/10 cursor-pointer inline-flex items-center justify-center"
+                              aria-label="Delete revenue"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -844,68 +1038,100 @@ export default function AdminFinancePage() {
                 Loading revenue records...
               </div>
             ) : filteredRevenues.length === 0 ? (
-              <div className="p-8 text-center text-xs text-gray-400">
-                No revenue entries match your filters.
+              <div className="p-8 text-center space-y-3">
+                <p className="text-xs text-gray-400">
+                  No revenue entries match your filters.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRevenueToEdit(null);
+                    setIsRevenueDrawerOpen(true);
+                  }}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0B3B24] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Record Revenue</span>
+                </button>
               </div>
             ) : (
-              filteredRevenues.map((rev) => (
-                <div
-                  key={rev.id}
-                  onClick={() =>
-                    setDetailsContext({ kind: "revenue", record: rev })
-                  }
-                  className="p-4 space-y-2.5 cursor-pointer hover:bg-border-subtle/20"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-bold text-text-primary text-sm truncate">
-                        {safeString(rev.title, "—")}
-                      </p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
-                        {safeString(rev.source, "—")} •{" "}
-                        {safeDate(rev.revenueDate)}
-                      </p>
-                    </div>
-                    <span className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg shrink-0">
-                      {formatEtb(rev.amount)}
-                    </span>
-                  </div>
-
+              filteredRevenues.map((rev) => {
+                const clientName = resolveRevenueCompany(rev).name;
+                return (
                   <div
-                    className="flex items-center justify-between pt-2 border-t border-border-subtle/50"
-                    onClick={(e) => e.stopPropagation()}
+                    key={rev.id}
+                    onClick={() =>
+                      setDetailsContext({ kind: "revenue", record: rev })
+                    }
+                    className="p-4 space-y-2.5 cursor-pointer hover:bg-border-subtle/20"
                   >
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${getFinanceStatusBadgeClass(
-                        rev.status
-                      )}`}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-bold text-text-primary text-sm truncate">
+                          {safeString(rev.title, "—")}
+                        </p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
+                          {clientName} • {safeDate(rev.revenueDate)}
+                        </p>
+                      </div>
+                      <span className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg shrink-0">
+                        {formatEtb(rev.amount)}
+                      </span>
+                    </div>
+
+                    <div
+                      className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border-subtle/50"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      {formatEnumLabel(rev.status)}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRevenueToEdit(rev);
-                          setIsRevenueDrawerOpen(true);
-                        }}
-                        className="min-h-[44px] px-3 text-xs font-bold text-text-primary cursor-pointer"
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${getFinanceStatusBadgeClass(
+                          rev.status
+                        )}`}
                       >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDeleteTarget({ kind: "revenue", record: rev })
-                        }
-                        className="min-h-[44px] px-3 text-xs font-bold text-red-500 cursor-pointer"
-                      >
-                        Delete
-                      </button>
+                        {formatEnumLabel(rev.status)}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadReceipt(rev)}
+                          className="min-h-[44px] px-2.5 rounded-lg text-xs font-bold text-[#0B3B24] dark:text-[#8CC63F] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <FileDown className="w-3.5 h-3.5" />
+                          <span>Receipt PDF</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDetailsContext({ kind: "revenue", record: rev })
+                          }
+                          className="min-h-[44px] px-2.5 text-xs font-semibold text-gray-500 dark:text-gray-300 cursor-pointer"
+                        >
+                          Details
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRevenueToEdit(rev);
+                            setIsRevenueDrawerOpen(true);
+                          }}
+                          className="min-h-[44px] px-2.5 text-xs font-bold text-text-primary cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteTarget({ kind: "revenue", record: rev })
+                          }
+                          className="min-h-[44px] px-2.5 text-xs font-bold text-red-500 cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
@@ -936,8 +1162,23 @@ export default function AdminFinancePage() {
                   </tr>
                 ) : filteredExpenses.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-14 text-center text-gray-400">
-                      No expense entries match your filters.
+                    <td colSpan={6} className="py-14 text-center">
+                      <div className="max-w-sm mx-auto space-y-3">
+                        <p className="text-xs text-gray-400">
+                          No expense entries match your filters.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExpenseToEdit(null);
+                            setIsExpenseDrawerOpen(true);
+                          }}
+                          className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0B3B24] hover:bg-[#8CC63F] text-white hover:text-[#0B3B24] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Record Expense</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ) : (
@@ -1009,6 +1250,15 @@ export default function AdminFinancePage() {
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
+                              onClick={() => void handleDownloadVoucher(exp)}
+                              className="min-h-[40px] px-2.5 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+                              title="Download Voucher PDF"
+                            >
+                              <FileDown className="w-3.5 h-3.5" />
+                              <span>Voucher PDF</span>
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => {
                                 setExpenseToEdit(exp);
                                 setIsExpenseDrawerOpen(true);
@@ -1045,8 +1295,21 @@ export default function AdminFinancePage() {
                 Loading expense records...
               </div>
             ) : filteredExpenses.length === 0 ? (
-              <div className="p-8 text-center text-xs text-gray-400">
-                No expense entries match your filters.
+              <div className="p-8 text-center space-y-3">
+                <p className="text-xs text-gray-400">
+                  No expense entries match your filters.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpenseToEdit(null);
+                    setIsExpenseDrawerOpen(true);
+                  }}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0B3B24] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Record Expense</span>
+                </button>
               </div>
             ) : (
               filteredExpenses.map((exp) => (
@@ -1073,7 +1336,7 @@ export default function AdminFinancePage() {
                   </div>
 
                   <div
-                    className="flex items-center justify-between pt-2 border-t border-border-subtle/50"
+                    className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border-subtle/50"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <span
@@ -1083,14 +1346,31 @@ export default function AdminFinancePage() {
                     >
                       {formatEnumLabel(exp.status)}
                     </span>
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadVoucher(exp)}
+                        className="min-h-[44px] px-2.5 rounded-lg text-xs font-bold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <FileDown className="w-3.5 h-3.5" />
+                        <span>Voucher PDF</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDetailsContext({ kind: "expense", record: exp })
+                        }
+                        className="min-h-[44px] px-2.5 text-xs font-semibold text-gray-500 dark:text-gray-300 cursor-pointer"
+                      >
+                        Details
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
                           setExpenseToEdit(exp);
                           setIsExpenseDrawerOpen(true);
                         }}
-                        className="min-h-[44px] px-3 text-xs font-bold text-text-primary cursor-pointer"
+                        className="min-h-[44px] px-2.5 text-xs font-bold text-text-primary cursor-pointer"
                       >
                         Edit
                       </button>
@@ -1099,7 +1379,7 @@ export default function AdminFinancePage() {
                         onClick={() =>
                           setDeleteTarget({ kind: "expense", record: exp })
                         }
-                        className="min-h-[44px] px-3 text-xs font-bold text-red-500 cursor-pointer"
+                        className="min-h-[44px] px-2.5 text-xs font-bold text-red-500 cursor-pointer"
                       >
                         Delete
                       </button>
@@ -1248,6 +1528,12 @@ export default function AdminFinancePage() {
         isOpen={!!detailsContext}
         onClose={() => setDetailsContext(null)}
         context={detailsContext}
+        resolvedClientName={
+          detailsContext?.kind === "revenue"
+            ? resolveRevenueCompany(detailsContext.record).name
+            : undefined
+        }
+        onDownloadPdf={handleDownloadFromDrawer}
         onEdit={handleEditFromContext}
         onDelete={(ctx) => setDeleteTarget(ctx)}
       />
