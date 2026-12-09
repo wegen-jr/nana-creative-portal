@@ -20,6 +20,10 @@ import {
   ServiceAssetProfile,
 } from "@/utils/serviceAssetHelpers";
 import { resolveLockedRateEtb } from "@/utils/pricing";
+import {
+  resolveDirectDocumentUrl,
+  resolveSubmissionDocumentHref,
+} from "@/utils/documentStorage";
 
 export interface ResolvedTaskDetails {
   companyName: string;
@@ -196,25 +200,8 @@ export function resolveSubmissionUrl(raw?: unknown): string | null {
   return null;
 }
 
-function isBrokenLegacyUploadPath(url: string): boolean {
-  const lower = url.trim().toLowerCase();
-  if (lower.startsWith("/api/uploads/") || lower.includes("/api/uploads/")) {
-    return true;
-  }
-  if (
-    lower.includes("nana-backend-2jvy.onrender.com/uploads/") ||
-    lower.startsWith("/uploads/")
-  ) {
-    return true;
-  }
-  return false;
-}
-
 export function resolveDeliverableUrl(rawUrl?: unknown): string | null {
-  if (typeof rawUrl !== "string") return null;
-  const trimmed = rawUrl.trim();
-  if (!trimmed || isBrokenLegacyUploadPath(trimmed)) return null;
-  return resolveSubmissionUrl(trimmed);
+  return resolveDirectDocumentUrl(rawUrl);
 }
 
 export function deriveFilenameFromUrl(
@@ -579,52 +566,13 @@ export interface ResolvedSubmissionAsset {
 }
 
 export function resolveDocumentHref(sub: TaskSubmission): string | null {
-  const rawRecord = sub as TaskSubmission & {
-    type?: string;
-    signedUrl?: string;
-    publicUrl?: string;
-    documentUrl?: string;
-    attachmentUrl?: string;
-    downloadUrl?: string;
-    filePath?: string;
-    file_url?: string;
-    file?: { url?: string; name?: string; originalName?: string } | null;
-  };
-
-  const typeUpper = safeString(sub.deliverableType || rawRecord.type)
-    .trim()
-    .toUpperCase();
-
-  const candidates = [
-    rawRecord.signedUrl,
-    rawRecord.publicUrl,
-    sub.fileUrl,
-    rawRecord.documentUrl,
-    rawRecord.attachmentUrl,
-    rawRecord.downloadUrl,
-    rawRecord.file?.url,
-    rawRecord.file_url,
-    rawRecord.filePath,
-    typeUpper === "DOCUMENT_FILE" ? sub.url : undefined,
-  ];
-
-  for (const candidate of candidates) {
-    const resolved = resolveDeliverableUrl(candidate);
-    if (resolved) return resolved;
-  }
-
-  const rawKey = safeString(sub.fileKey).trim();
-  if (rawKey && /^https?:\/\//i.test(rawKey)) {
-    return resolveDeliverableUrl(rawKey);
-  }
-
-  return null;
+  return resolveSubmissionDocumentHref(sub);
 }
 
 export function resolveSubmissionFileUrl(
   sub: TaskSubmission
 ): string | null {
-  return resolveDocumentHref(sub);
+  return resolveSubmissionDocumentHref(sub);
 }
 
 export function resolveSubmissionAsset(

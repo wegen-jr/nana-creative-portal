@@ -7,6 +7,7 @@ import {
   TaskSubmission,
 } from "@/types/api.types";
 import { unwrapItem, unwrapList } from "@/utils/apiHelpers";
+import { buildMultipartFormData } from "@/utils/documentStorage";
 
 /**
  * Task Submissions Service aligned with live /tasks/{taskId}/submissions endpoints:
@@ -81,11 +82,9 @@ export const taskSubmissionService = {
     }
 
     if ("file" in payload && payload.file) {
-      const formData = new FormData();
-      formData.append("file", payload.file);
-      if (payload.notes?.trim()) {
-        formData.append("notes", payload.notes.trim());
-      }
+      const formData = buildMultipartFormData("file", payload.file, {
+        notes: payload.notes,
+      });
       const response = await apiClient.post<unknown>(
         `/tasks/${cleanId}/submissions/file`,
         formData
