@@ -278,6 +278,15 @@ function getAuthHeaders(): Record<string, string> | undefined {
   }
 }
 
+export class DeliverableFetchError extends Error {
+  status?: number;
+  constructor(message: string, status?: number) {
+    super(message);
+    this.name = "DeliverableFetchError";
+    this.status = status;
+  }
+}
+
 export async function fetchDeliverableBlob(
   fileUrl: string,
   inline = false
@@ -305,7 +314,11 @@ export async function fetchDeliverableBlob(
     });
   } catch {
     // If direct backend /uploads/ fetch hit CORS, retry through same-origin /api/uploads/ proxy
-    if (internalOrBackend && fetchUrl.includes("/uploads/") && !fetchUrl.includes("/api/uploads/")) {
+    if (
+      internalOrBackend &&
+      fetchUrl.includes("/uploads/") &&
+      !fetchUrl.includes("/api/uploads/")
+    ) {
       const idx = fetchUrl.indexOf("/uploads/");
       const proxyPath = `/api/uploads/${fetchUrl.slice(idx + "/uploads/".length)}`;
       res = await fetch(
@@ -315,22 +328,24 @@ export async function fetchDeliverableBlob(
         { headers: getAuthHeaders() }
       );
     } else {
-      throw new Error(
+      throw new DeliverableFetchError(
         "This file could not be retrieved from storage. Please ask the creator to re-upload the deliverable."
       );
     }
   }
 
   if (!res.ok) {
-    throw new Error(
-      "This file could not be retrieved from storage. Please ask the creator to re-upload the deliverable."
+    throw new DeliverableFetchError(
+      "This file could not be retrieved from storage. Please ask the creator to re-upload the deliverable.",
+      res.status
     );
   }
 
   const contentType = (res.headers.get("content-type") || "").toLowerCase();
   if (contentType.includes("application/json")) {
-    throw new Error(
-      "This file could not be retrieved from storage. Please ask the creator to re-upload the deliverable."
+    throw new DeliverableFetchError(
+      "This file could not be retrieved from storage. Please ask the creator to re-upload the deliverable.",
+      res.status
     );
   }
 

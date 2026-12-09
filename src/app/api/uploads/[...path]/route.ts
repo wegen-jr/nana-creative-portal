@@ -98,6 +98,7 @@ export async function GET(
       `${backendBase}/uploads/${encodedPath}`,
       `${backendBase}/api/uploads/${encodedPath}`,
       `${backendBase}/files/${encodedPath}`,
+      `${backendBase}/uploads?key=${encodeURIComponent(relativeKey)}`,
     ];
 
     for (const targetUrl of candidateUrls) {

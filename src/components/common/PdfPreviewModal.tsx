@@ -9,7 +9,10 @@ import {
   Loader2,
   X,
 } from "lucide-react";
-import { fetchDeliverableBlob } from "@/utils/workspaceHelpers";
+import {
+  DeliverableFetchError,
+  fetchDeliverableBlob,
+} from "@/utils/workspaceHelpers";
 
 interface PdfPreviewModalProps {
   isOpen: boolean;
@@ -26,6 +29,7 @@ export default function PdfPreviewModal({
 }: PdfPreviewModalProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [mimeType, setMimeType] = useState<string>("application/pdf");
 
@@ -43,6 +47,7 @@ export default function PdfPreviewModal({
       if (cancelled) return;
       setLoading(true);
       setError(null);
+      setErrorStatus(null);
       setBlobUrl(null);
 
       try {
@@ -53,6 +58,9 @@ export default function PdfPreviewModal({
         setBlobUrl(createdUrl);
       } catch (err: unknown) {
         if (cancelled) return;
+        if (err instanceof DeliverableFetchError && err.status) {
+          setErrorStatus(err.status);
+        }
         setError(
           err instanceof Error
             ? err.message
@@ -167,6 +175,10 @@ export default function PdfPreviewModal({
               </p>
               <p className="text-xs text-red-600 dark:text-red-400 leading-relaxed">
                 {error}
+              </p>
+              <p className="text-[11px] font-mono text-gray-500 dark:text-gray-400">
+                File: {displayName}
+                {errorStatus ? ` • HTTP ${errorStatus}` : ""}
               </p>
               {fileUrl && /^https?:\/\//i.test(fileUrl) && (
                 <a
