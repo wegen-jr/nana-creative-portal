@@ -154,6 +154,16 @@ export function sanitizeHttpUrl(raw?: unknown): string | null {
   }
 }
 
+const SAFE_DATA_URI_PREFIXES = [
+  "data:application/pdf",
+  "data:application/msword",
+  "data:application/vnd.openxmlformats-officedocument",
+  "data:image/png",
+  "data:image/jpeg",
+  "data:image/webp",
+  "data:text/plain",
+];
+
 export function resolveSubmissionUrl(raw?: unknown): string | null {
   const direct = sanitizeHttpUrl(raw);
   if (direct) return direct;
@@ -163,11 +173,15 @@ export function resolveSubmissionUrl(raw?: unknown): string | null {
   const lower = trimmed.toLowerCase();
   if (
     lower.startsWith("javascript:") ||
-    lower.startsWith("data:") ||
     lower.startsWith("blob:") ||
     lower.startsWith("vbscript:")
   ) {
     return null;
+  }
+  if (lower.startsWith("data:")) {
+    return SAFE_DATA_URI_PREFIXES.some((prefix) => lower.startsWith(prefix))
+      ? trimmed
+      : null;
   }
   if (trimmed.startsWith("/api/")) return trimmed;
   if (trimmed.startsWith("/")) {
@@ -180,6 +194,52 @@ export function resolveSubmissionUrl(raw?: unknown): string | null {
     return sanitizeHttpUrl(`https://${trimmed}`);
   }
   return null;
+}
+
+/**
+ * Opens a deliverable file (PDF/document) in a new browser tab.
+ * Converts base64 data: URIs to Blob URLs so Chrome/Brave/Safari render them cleanly.
+ */
+export function openDeliverablePdf(
+  fileUrl: string,
+  originalName?: string
+): void {
+  if (typeof window === "undefined" || !fileUrl) return;
+  const trimmed = fileUrl.trim();
+  if (!trimmed.toLowerCase().startsWith("data:")) {
+    window.open(trimmed, "_blank", "noopener,noreferrer");
+    return;
+  }
+
+  try {
+    const commaIdx = trimmed.indexOf(",");
+    if (commaIdx === -1) {
+      window.open(trimmed, "_blank", "noopener,noreferrer");
+      return;
+    }
+    const header = trimmed.slice(0, commaIdx);
+    const payload = trimmed.slice(commaIdx + 1);
+    const mimeMatch = /^data:([^;]+)/i.exec(header);
+    const mime = mimeMatch?.[1] || "application/pdf";
+    const isBase64 = /;base64/i.test(header);
+
+    const bytes = isBase64
+      ? Uint8Array.from(atob(payload), (c) => c.charCodeAt(0))
+      : new TextEncoder().encode(decodeURIComponent(payload));
+
+    const blob = new Blob([bytes], { type: mime });
+    const blobUrl = URL.createObjectURL(blob);
+    const win = window.open(blobUrl, "_blank", "noopener,noreferrer");
+    if (!win && originalName) {
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = originalName;
+      a.click();
+    }
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+  } catch {
+    window.open(trimmed, "_blank", "noopener,noreferrer");
+  }
 }
 
 export function deriveFilenameFromUrl(
@@ -609,7 +669,11 @@ export function resolveSubmissionAsset(
   );
 
   const isFile =
-    Boolean(fileHref) || (typeUpper === "DOCUMENT_FILE" && !videoHref);
+    Boolean(fileHref) ||
+    (!videoHref &&
+      (typeUpper === "DOCUMENT_FILE" ||
+        Boolean(safeString(sub.fileKey).trim()) ||
+        Boolean(explicitName)));
   const isVideo =
     !isFile && (Boolean(videoHref) || typeUpper === "VIDEO_LINK");
   const href = isFile ? fileHref || videoHref : videoHref || fileHref;

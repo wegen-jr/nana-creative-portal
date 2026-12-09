@@ -48,6 +48,7 @@ import {
   getSubmissionMedia,
   getTaskStatusMeta,
   isCleanDisplayName,
+  openDeliverablePdf,
   resolveTaskDetails,
   resolveTierRateEtb,
   sanitizeHttpUrl,
@@ -614,25 +615,45 @@ export default function DeliverableDetailsDrawer({
                       </div>
                     </div>
 
-                    <a
-                      href={media.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      download={media.isFile ? media.downloadName : undefined}
-                      className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 shrink-0"
-                    >
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
                       {media.isFile ? (
                         <>
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Download File</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openDeliverablePdf(
+                                media.href!,
+                                media.originalName
+                              )
+                            }
+                            className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>Open File (PDF)</span>
+                          </button>
+                          <a
+                            href={media.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            download={media.downloadName || "deliverable.pdf"}
+                            className="min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl border border-border-subtle bg-bg-app hover:border-brand-accent/60 text-text-primary hover:text-brand-accent text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Download</span>
+                          </a>
                         </>
                       ) : (
-                        <>
-                          <span>Open Deliverable Video</span>
+                        <a
+                          href={media.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5"
+                        >
+                          <span>Open Video Link</span>
                           <ExternalLink className="w-3.5 h-3.5" />
-                        </>
+                        </a>
                       )}
-                    </a>
+                    </div>
                   </div>
                 </div>
               ) : (

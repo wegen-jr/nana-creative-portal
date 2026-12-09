@@ -34,6 +34,7 @@ import { formatEtb, safeDateTime, safeString } from "@/utils/apiHelpers";
 import { getServiceAssetProfile } from "@/utils/serviceAssetHelpers";
 import {
   isCleanDisplayName,
+  openDeliverablePdf,
   resolveSubmissionAsset,
   resolveTaskRateEtb,
 } from "@/utils/workspaceHelpers";
@@ -642,7 +643,7 @@ export default function TaskSubmissionDrawer({
                           rel="noopener noreferrer"
                           className="min-h-[38px] px-3.5 py-2 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shrink-0"
                         >
-                          <span>Open Deliverable Video</span>
+                          <span>Open Video Link</span>
                           <ExternalLink className="w-3.5 h-3.5" />
                         </a>
                       </div>
@@ -656,16 +657,31 @@ export default function TaskSubmissionDrawer({
                             {asset.originalName}
                           </span>
                         </div>
-                        <a
-                          href={asset.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          download={asset.downloadName}
-                          className="min-h-[38px] px-3.5 py-2 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shrink-0"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Download File</span>
-                        </a>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openDeliverablePdf(
+                                asset.href!,
+                                asset.originalName
+                              )
+                            }
+                            className="min-h-[38px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>Open File (PDF)</span>
+                          </button>
+                          <a
+                            href={asset.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            download={asset.downloadName || "deliverable.pdf"}
+                            className="min-h-[38px] px-3 py-2 rounded-xl border border-border-subtle bg-bg-app hover:border-brand-accent/60 text-text-primary hover:text-brand-accent text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Download</span>
+                          </a>
+                        </div>
                       </div>
                     ) : (
                       <div className="p-2.5 rounded-lg bg-bg-surface border border-border-subtle text-xs text-gray-500">
