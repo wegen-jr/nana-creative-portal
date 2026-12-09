@@ -262,7 +262,10 @@ function getAuthHeaders(): Record<string, string> | undefined {
   }
 }
 
-async function fetchDeliverableBlob(fileUrl: string, inline = false): Promise<Blob> {
+export async function fetchDeliverableBlob(
+  fileUrl: string,
+  inline = false
+): Promise<Blob> {
   const normalized = normalizeAnyUploadUrl(fileUrl);
   if (normalized.toLowerCase().startsWith("data:")) {
     return dataUriToBlob(normalized);
@@ -287,23 +290,24 @@ async function fetchDeliverableBlob(fileUrl: string, inline = false): Promise<Bl
   });
 
   if (!res.ok) {
-    let errMsg = `Failed to load file (HTTP ${res.status})`;
-    try {
-      const json = (await res.json()) as { message?: string };
-      if (json?.message) errMsg = json.message;
-    } catch {
-      // ignore non-JSON error
-    }
-    throw new Error(errMsg);
+    throw new Error(
+      "This file could not be retrieved from storage. Please ask the creator to re-upload the deliverable."
+    );
   }
 
   const contentType = (res.headers.get("content-type") || "").toLowerCase();
   if (contentType.includes("application/json")) {
-    const json = (await res.json()) as { message?: string };
-    throw new Error(json?.message || "Server returned an unexpected JSON response.");
+    throw new Error(
+      "This file could not be retrieved from storage. Please ask the creator to re-upload the deliverable."
+    );
   }
 
   return res.blob();
+}
+
+export function resolveDeliverableUrl(rawUrl?: unknown): string | null {
+  if (typeof rawUrl !== "string") return null;
+  return resolveSubmissionUrl(normalizeAnyUploadUrl(rawUrl));
 }
 
 /**

@@ -43,13 +43,13 @@ import {
   safeDateTime,
   safeString,
 } from "@/utils/apiHelpers";
+import PdfPreviewModal from "@/components/common/PdfPreviewModal";
 import {
   detectMediaKind,
   downloadDeliverableFile,
   getSubmissionMedia,
   getTaskStatusMeta,
   isCleanDisplayName,
-  openDeliverablePdf,
   resolveTaskDetails,
   resolveTierRateEtb,
   sanitizeHttpUrl,
@@ -97,6 +97,10 @@ export default function DeliverableDetailsDrawer({
   const [submissions, setSubmissions] = useState<TaskSubmission[]>([]);
   const [selectedSubmissionId, setSelectedSubmissionId] = useState<string>("");
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [previewFile, setPreviewFile] = useState<{
+    url: string;
+    name: string;
+  } | null>(null);
 
   const targetTaskId =
     context?.task?.id ||
@@ -624,16 +628,10 @@ export default function DeliverableDetailsDrawer({
                           <button
                             type="button"
                             onClick={() =>
-                              void openDeliverablePdf(
-                                media.href!,
-                                media.originalName
-                              ).catch((err: unknown) =>
-                                toast.error(
-                                  err instanceof Error
-                                    ? err.message
-                                    : "Unable to open PDF file."
-                                )
-                              )
+                              setPreviewFile({
+                                url: media.href!,
+                                name: media.originalName,
+                              })
                             }
                             className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
                           >
@@ -800,6 +798,13 @@ export default function DeliverableDetailsDrawer({
           )}
         </div>
       </div>
+
+      <PdfPreviewModal
+        isOpen={Boolean(previewFile)}
+        onClose={() => setPreviewFile(null)}
+        fileUrl={previewFile?.url || null}
+        originalName={previewFile?.name}
+      />
     </SlidingDrawer>
   );
 }

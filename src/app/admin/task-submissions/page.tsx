@@ -42,6 +42,7 @@ import TaskSubmissionDrawer from "@/components/tasks/TaskSubmissionDrawer";
 import DeliverableDetailsDrawer, {
   DeliverableDetailsContext,
 } from "@/components/common/DeliverableDetailsDrawer";
+import PdfPreviewModal from "@/components/common/PdfPreviewModal";
 import {
   extractErrorMessage,
   formatEtb,
@@ -56,7 +57,6 @@ import {
   getDynamicTaskStatusOptions,
   getSubmissionMedia,
   isCleanDisplayName,
-  openDeliverablePdf,
   resolveTaskDetails,
 } from "@/utils/workspaceHelpers";
 import { getServiceAssetProfile } from "@/utils/serviceAssetHelpers";
@@ -97,6 +97,10 @@ export default function TaskSubmissionsPage() {
     useState<Task | null>(null);
   const [detailsContext, setDetailsContext] =
     useState<DeliverableDetailsContext | null>(null);
+  const [previewFile, setPreviewFile] = useState<{
+    url: string;
+    name: string;
+  } | null>(null);
 
   const fetchSubmissionsAndLookups = useCallback(
     async (showRefreshToast = false) => {
@@ -665,16 +669,10 @@ export default function TaskSubmissionsPage() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  void openDeliverablePdf(
-                                    media.href!,
-                                    media.originalName
-                                  ).catch((err: unknown) =>
-                                    toast.error(
-                                      err instanceof Error
-                                        ? err.message
-                                        : "Unable to open PDF file."
-                                    )
-                                  )
+                                  setPreviewFile({
+                                    url: media.href!,
+                                    name: media.originalName,
+                                  })
                                 }
                                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold text-xs bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600/25 transition-colors cursor-pointer"
                                 title={media.originalName}
@@ -898,16 +896,10 @@ export default function TaskSubmissionsPage() {
                           <button
                             type="button"
                             onClick={() =>
-                              void openDeliverablePdf(
-                                media.href!,
-                                media.originalName
-                              ).catch((err: unknown) =>
-                                toast.error(
-                                  err instanceof Error
-                                    ? err.message
-                                    : "Unable to open PDF file."
-                                )
-                              )
+                              setPreviewFile({
+                                url: media.href!,
+                                name: media.originalName,
+                              })
                             }
                             className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
                           >
@@ -1018,6 +1010,14 @@ export default function TaskSubmissionsPage() {
         usersMap={usersMap}
         primaryActionLabel="Open Review & Approval"
         onPrimaryAction={(t) => setSelectedTaskForReview(t)}
+      />
+
+      {/* In-App PDF Preview Modal */}
+      <PdfPreviewModal
+        isOpen={Boolean(previewFile)}
+        onClose={() => setPreviewFile(null)}
+        fileUrl={previewFile?.url || null}
+        originalName={previewFile?.name}
       />
     </div>
   );

@@ -32,10 +32,10 @@ import { useToast } from "@/contexts/ToastContext";
 import ConfirmationModal from "@/components/common/ConfirmationModal";
 import { formatEtb, safeDateTime, safeString } from "@/utils/apiHelpers";
 import { getServiceAssetProfile } from "@/utils/serviceAssetHelpers";
+import PdfPreviewModal from "@/components/common/PdfPreviewModal";
 import {
   downloadDeliverableFile,
   isCleanDisplayName,
-  openDeliverablePdf,
   resolveSubmissionAsset,
   resolveTaskRateEtb,
 } from "@/utils/workspaceHelpers";
@@ -87,6 +87,10 @@ export default function TaskSubmissionDrawer({
   // Approve confirmation modal state
   const [showApproveConfirm, setShowApproveConfirm] = useState(false);
   const [isApproving, setIsApproving] = useState(false);
+  const [previewFile, setPreviewFile] = useState<{
+    url: string;
+    name: string;
+  } | null>(null);
 
   const taskId = task?.id || "";
 
@@ -662,16 +666,10 @@ export default function TaskSubmissionDrawer({
                           <button
                             type="button"
                             onClick={() =>
-                              void openDeliverablePdf(
-                                asset.href!,
-                                asset.originalName
-                              ).catch((err: unknown) =>
-                                toast.error(
-                                  err instanceof Error
-                                    ? err.message
-                                    : "Unable to open PDF file."
-                                )
-                              )
+                              setPreviewFile({
+                                url: asset.href!,
+                                name: asset.originalName,
+                              })
                             }
                             className="min-h-[38px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                           >
@@ -836,6 +834,12 @@ export default function TaskSubmissionDrawer({
         confirmText="Approve & Lock Payroll"
         confirmVariant="warning"
         isLoading={isApproving}
+      />
+      <PdfPreviewModal
+        isOpen={Boolean(previewFile)}
+        onClose={() => setPreviewFile(null)}
+        fileUrl={previewFile?.url || null}
+        originalName={previewFile?.name}
       />
     </SlidingDrawer>
   );
