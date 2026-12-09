@@ -674,8 +674,8 @@ export default function TaskSubmissionsPage() {
                             )}
                             <span className="max-w-[170px] truncate">
                               {media.isVideo
-                                ? "Open Video Link"
-                                : sub.originalName || media.downloadName}
+                                ? "Watch / Open Video"
+                                : media.originalName}
                             </span>
                             {media.isFile ? (
                               <Download className="w-3 h-3 opacity-80 shrink-0" />
@@ -685,7 +685,7 @@ export default function TaskSubmissionsPage() {
                           </a>
                         ) : (
                           <span className="text-gray-400 text-xs font-medium">
-                            {resolved.assetProfile.notesOnlyLabel}
+                            Notes only
                           </span>
                         )}
                       </td>
@@ -843,7 +843,7 @@ export default function TaskSubmissionsPage() {
                     </div>
                   </div>
 
-                  {media.href && (
+                  {media.href ? (
                     <a
                       href={media.href}
                       target="_blank"
@@ -854,8 +854,8 @@ export default function TaskSubmissionsPage() {
                     >
                       <span className="truncate">
                         {media.isVideo
-                          ? `Open Video Link: ${media.href}`
-                          : `Download: ${sub.originalName || media.downloadName}`}
+                          ? `Watch / Open Video: ${media.href}`
+                          : `Download: ${media.originalName}`}
                       </span>
                       {media.isFile ? (
                         <Download className="w-3.5 h-3.5 shrink-0" />
@@ -863,6 +863,10 @@ export default function TaskSubmissionsPage() {
                         <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                       )}
                     </a>
+                  ) : (
+                    <div className="p-2.5 rounded-xl bg-bg-app border border-border-subtle text-xs text-gray-400">
+                      Notes only
+                    </div>
                   )}
 
                   <div className="flex items-center justify-between pt-2 border-t border-border-subtle/50 gap-2">

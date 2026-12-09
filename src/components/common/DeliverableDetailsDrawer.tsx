@@ -606,7 +606,7 @@ export default function DeliverableDetailsDrawer({
                             : resolved.assetProfile.deliverableFileBadge}
                         </span>
                         <p className="text-xs font-bold text-text-primary truncate">
-                          {activeSubmission.originalName || media.label}
+                          {media.isFile ? media.originalName : media.label}
                         </p>
                         <p className="text-[11px] font-mono text-gray-400 truncate">
                           {media.href}
@@ -628,7 +628,7 @@ export default function DeliverableDetailsDrawer({
                         </>
                       ) : (
                         <>
-                          <span>Open Video Link</span>
+                          <span>Open Deliverable Video</span>
                           <ExternalLink className="w-3.5 h-3.5" />
                         </>
                       )}
@@ -637,7 +637,7 @@ export default function DeliverableDetailsDrawer({
                 </div>
               ) : (
                 <div className="p-3 rounded-xl bg-bg-surface border border-border-subtle text-xs text-gray-500">
-                  {resolved.assetProfile.notesOnlyLabel}
+                  Notes only
                 </div>
               )}
 

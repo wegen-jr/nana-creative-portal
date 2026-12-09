@@ -159,12 +159,27 @@ export function resolveSubmissionUrl(raw?: unknown): string | null {
   if (direct) return direct;
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
-  if (!trimmed.startsWith("/")) return null;
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith("javascript:") ||
+    lower.startsWith("data:") ||
+    lower.startsWith("blob:") ||
+    lower.startsWith("vbscript:")
+  ) {
+    return null;
+  }
   if (trimmed.startsWith("/api/")) return trimmed;
-  const backendBase = (
-    process.env.NEXT_PUBLIC_API_URL?.trim() || DEFAULT_BACKEND_ORIGIN
-  ).replace(/\/+$/, "");
-  return `${backendBase}${trimmed}`;
+  if (trimmed.startsWith("/")) {
+    const backendBase = (
+      process.env.NEXT_PUBLIC_API_URL?.trim() || DEFAULT_BACKEND_ORIGIN
+    ).replace(/\/+$/, "");
+    return `${backendBase}${trimmed}`;
+  }
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/|$|\?|#)/i.test(trimmed)) {
+    return sanitizeHttpUrl(`https://${trimmed}`);
+  }
+  return null;
 }
 
 export function deriveFilenameFromUrl(
@@ -514,27 +529,91 @@ export function getLatestRevisionFeedback(
   return null;
 }
 
-export function getSubmissionMedia(
+export interface ResolvedSubmissionAsset {
+  videoUrl: string | null;
+  fileUrl: string | null;
+  videoHref: string | null;
+  fileHref: string | null;
+  href: string | null;
+  isVideo: boolean;
+  isFile: boolean;
+  originalName: string;
+  label: string;
+  downloadName: string;
+  actionLabel: string;
+}
+
+export function resolveSubmissionAsset(
   sub: TaskSubmission,
   assetProfile?: ServiceAssetProfile
-) {
+): ResolvedSubmissionAsset {
   const rawRecord = sub as TaskSubmission & {
+    type?: string;
+    documentUrl?: string;
+    attachmentUrl?: string;
+    downloadUrl?: string;
+    filePath?: string;
     file_url?: string;
+    linkUrl?: string;
+    deliverableUrl?: string;
+    video_url?: string;
+    link_url?: string;
     original_name?: string;
     fileName?: string;
+    file?: { url?: string; name?: string; originalName?: string } | null;
   };
-  const videoHref = resolveSubmissionUrl(sub.url || sub.videoUrl);
-  const fileHref = resolveSubmissionUrl(sub.fileUrl || rawRecord.file_url);
-  const typeUpper = safeString(sub.deliverableType).trim().toUpperCase();
-  const isFile =
-    typeUpper === "DOCUMENT_FILE" ||
-    (Boolean(fileHref) && !videoHref);
-  const isVideo =
-    !isFile && (typeUpper === "VIDEO_LINK" || Boolean(videoHref));
-  const href = isFile ? fileHref || videoHref : videoHref || fileHref;
+
   const explicitName = safeString(
-    sub.originalName || rawRecord.original_name || rawRecord.fileName
+    sub.originalName ||
+      rawRecord.fileName ||
+      rawRecord.file?.name ||
+      rawRecord.file?.originalName ||
+      rawRecord.original_name
   ).trim();
+
+  const typeUpper = safeString(sub.deliverableType || rawRecord.type)
+    .trim()
+    .toUpperCase();
+
+  let fileHref = resolveSubmissionUrl(
+    sub.fileUrl ||
+      rawRecord.documentUrl ||
+      rawRecord.attachmentUrl ||
+      rawRecord.file?.url ||
+      rawRecord.file_url ||
+      rawRecord.downloadUrl ||
+      rawRecord.filePath
+  );
+
+  // If fileUrl is absent but fileKey exists, construct a reachable fallback URL
+  if (!fileHref && safeString(sub.fileKey).trim()) {
+    const cleanKey = safeString(sub.fileKey).trim();
+    if (cleanKey.startsWith("http://") || cleanKey.startsWith("https://")) {
+      fileHref = sanitizeHttpUrl(cleanKey);
+    } else if (cleanKey.startsWith("/")) {
+      fileHref = resolveSubmissionUrl(cleanKey);
+    } else {
+      fileHref = `/api/uploads/${encodeURIComponent(cleanKey)}${
+        explicitName ? `?name=${encodeURIComponent(explicitName)}` : ""
+      }`;
+    }
+  }
+
+  const videoHref = resolveSubmissionUrl(
+    sub.videoUrl ||
+      rawRecord.linkUrl ||
+      sub.url ||
+      rawRecord.deliverableUrl ||
+      rawRecord.video_url ||
+      rawRecord.link_url
+  );
+
+  const isFile =
+    Boolean(fileHref) || (typeUpper === "DOCUMENT_FILE" && !videoHref);
+  const isVideo =
+    !isFile && (Boolean(videoHref) || typeUpper === "VIDEO_LINK");
+  const href = isFile ? fileHref || videoHref : videoHref || fileHref;
+
   const downloadName = isFile
     ? explicitName ||
       (href
@@ -544,24 +623,34 @@ export function getSubmissionMedia(
           )
         : "deliverable-file")
     : "";
+
+  const originalName = explicitName || downloadName || "deliverable-file";
+
   const label = isFile
-    ? explicitName ||
-      downloadName ||
-      assetProfile?.deliverableFileBadge ||
-      "Deliverable File"
+    ? originalName || assetProfile?.deliverableFileBadge || "Deliverable File"
     : isVideo
-    ? assetProfile?.deliverableLinkBadge || "Open Video Link"
-    : assetProfile?.notesOnlyLabel || "Delivery Notes";
-  const actionLabel = isFile ? "Download File" : "Open Video Link";
+    ? assetProfile?.deliverableLinkBadge || "Watch / Open Video"
+    : "Notes only";
+  const actionLabel = isFile ? "Download File" : "Open Deliverable Video";
 
   return {
+    videoUrl: videoHref,
+    fileUrl: fileHref,
     videoHref,
     fileHref,
     href,
     isVideo,
     isFile,
+    originalName,
     label,
     downloadName,
     actionLabel,
   };
+}
+
+export function getSubmissionMedia(
+  sub: TaskSubmission,
+  assetProfile?: ServiceAssetProfile
+): ResolvedSubmissionAsset {
+  return resolveSubmissionAsset(sub, assetProfile);
 }

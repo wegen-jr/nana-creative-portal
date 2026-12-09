@@ -34,6 +34,7 @@ import { formatEtb, safeDateTime, safeString } from "@/utils/apiHelpers";
 import { getServiceAssetProfile } from "@/utils/serviceAssetHelpers";
 import {
   isCleanDisplayName,
+  resolveSubmissionAsset,
   resolveTaskRateEtb,
 } from "@/utils/workspaceHelpers";
 
@@ -596,7 +597,7 @@ export default function TaskSubmissionDrawer({
           ) : (
             <div className="space-y-3">
               {submissions.map((sub, idx) => {
-                const videoHref = sub.url || sub.videoUrl;
+                const asset = resolveSubmissionAsset(sub, assetProfile);
                 const versionLabel =
                   sub.version ?? submissions.length - idx;
 
@@ -613,11 +614,11 @@ export default function TaskSubmissionDrawer({
                         <span
                           className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${assetProfile.badgeClass}`}
                         >
-                          {videoHref
+                          {asset.isVideo
                             ? assetProfile.deliverableLinkBadge
-                            : sub.fileUrl
+                            : asset.isFile
                             ? assetProfile.deliverableFileBadge
-                            : assetProfile.notesOnlyLabel}
+                            : "Notes only"}
                         </span>
                       </div>
                       <span className="text-[11px] text-gray-400 font-mono">
@@ -625,38 +626,50 @@ export default function TaskSubmissionDrawer({
                       </span>
                     </div>
 
-                    {videoHref && (
-                      <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-bg-surface border border-border-subtle">
-                        <span className="text-xs font-mono truncate max-w-[70%] text-text-primary">
-                          {videoHref}
-                        </span>
+                    {asset.isVideo && asset.href ? (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl bg-bg-surface border border-border-subtle">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-9 h-9 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                            <Video className="w-4 h-4" />
+                          </div>
+                          <span className="text-xs font-mono truncate text-text-primary">
+                            {asset.href}
+                          </span>
+                        </div>
                         <a
-                          href={videoHref}
+                          href={asset.href}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="min-h-[36px] px-2 text-xs font-bold text-brand-primary dark:text-brand-accent flex items-center gap-1 hover:underline shrink-0"
+                          className="min-h-[38px] px-3.5 py-2 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shrink-0"
                         >
-                          <span>Open {assetProfile.deliverableLinkBadge}</span>
+                          <span>Open Deliverable Video</span>
                           <ExternalLink className="w-3.5 h-3.5" />
                         </a>
                       </div>
-                    )}
-
-                    {sub.fileUrl && (
-                      <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-bg-surface border border-border-subtle">
-                        <span className="text-xs font-mono truncate max-w-[70%] text-text-primary">
-                          {sub.originalName || assetProfile.deliverableFileBadge}
-                        </span>
+                    ) : asset.isFile && asset.href ? (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl bg-bg-surface border border-border-subtle">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-9 h-9 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+                            <FileText className="w-4 h-4" />
+                          </div>
+                          <span className="text-xs font-bold truncate text-text-primary">
+                            {asset.originalName}
+                          </span>
+                        </div>
                         <a
-                          href={sub.fileUrl}
+                          href={asset.href}
                           target="_blank"
                           rel="noopener noreferrer"
-                          download={sub.originalName || "deliverable-file"}
-                          className="min-h-[36px] px-2 text-xs font-bold text-brand-primary dark:text-brand-accent flex items-center gap-1 hover:underline shrink-0"
+                          download={asset.downloadName}
+                          className="min-h-[38px] px-3.5 py-2 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shrink-0"
                         >
-                          <span>Download File</span>
                           <Download className="w-3.5 h-3.5" />
+                          <span>Download File</span>
                         </a>
+                      </div>
+                    ) : (
+                      <div className="p-2.5 rounded-lg bg-bg-surface border border-border-subtle text-xs text-gray-500">
+                        Notes only
                       </div>
                     )}
 
