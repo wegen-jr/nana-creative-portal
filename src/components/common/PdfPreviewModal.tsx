@@ -168,6 +168,17 @@ export default function PdfPreviewModal({
               <p className="text-xs text-red-600 dark:text-red-400 leading-relaxed">
                 {error}
               </p>
+              {fileUrl && /^https?:\/\//i.test(fileUrl) && (
+                <a
+                  href={fileUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-bg-surface border border-border-subtle text-xs font-bold text-text-primary hover:text-brand-accent transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open Direct Link</span>
+                </a>
+              )}
             </div>
           ) : blobUrl ? (
             isImage ? (

@@ -97,6 +97,7 @@ export async function GET(
     const candidateUrls = [
       `${backendBase}/uploads/${encodedPath}`,
       `${backendBase}/api/uploads/${encodedPath}`,
+      `${backendBase}/files/${encodedPath}`,
     ];
 
     for (const targetUrl of candidateUrls) {

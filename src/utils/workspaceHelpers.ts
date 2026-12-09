@@ -211,8 +211,24 @@ function normalizeUploadPathSegments(rawPath: string): string {
     .join("/");
 }
 
+function isBackendOrLocalUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (trimmed.startsWith("/")) return true;
+  const backendBase = (
+    process.env.NEXT_PUBLIC_API_URL?.trim() || DEFAULT_BACKEND_ORIGIN
+  ).replace(/\/+$/, "");
+  return (
+    trimmed.startsWith(backendBase) ||
+    trimmed.includes("nana-backend-2jvy.onrender.com")
+  );
+}
+
 function normalizeAnyUploadUrl(url: string): string {
   const trimmed = url.trim();
+  if (!isBackendOrLocalUrl(trimmed)) {
+    return trimmed;
+  }
+
   const apiUploadsIdx = trimmed.indexOf("/api/uploads/");
   if (apiUploadsIdx !== -1) {
     const prefix = trimmed.slice(0, apiUploadsIdx);
@@ -271,23 +287,39 @@ export async function fetchDeliverableBlob(
     return dataUriToBlob(normalized);
   }
 
+  const internalOrBackend = isBackendOrLocalUrl(normalized);
   let fetchUrl = normalized;
-  if (inline && fetchUrl.includes("/api/uploads/") && !fetchUrl.includes("disposition=")) {
+  if (
+    internalOrBackend &&
+    inline &&
+    fetchUrl.includes("/api/uploads/") &&
+    !fetchUrl.includes("disposition=")
+  ) {
     fetchUrl += (fetchUrl.includes("?") ? "&" : "?") + "disposition=inline";
   }
 
-  const isInternalOrBackend =
-    fetchUrl.startsWith("/api/") ||
-    fetchUrl.startsWith(
-      (process.env.NEXT_PUBLIC_API_URL?.trim() || DEFAULT_BACKEND_ORIGIN).replace(
-        /\/+$/,
-        ""
-      )
-    );
-
-  const res = await fetch(fetchUrl, {
-    headers: isInternalOrBackend ? getAuthHeaders() : undefined,
-  });
+  let res: Response | null = null;
+  try {
+    res = await fetch(fetchUrl, {
+      headers: internalOrBackend ? getAuthHeaders() : undefined,
+    });
+  } catch {
+    // If direct backend /uploads/ fetch hit CORS, retry through same-origin /api/uploads/ proxy
+    if (internalOrBackend && fetchUrl.includes("/uploads/") && !fetchUrl.includes("/api/uploads/")) {
+      const idx = fetchUrl.indexOf("/uploads/");
+      const proxyPath = `/api/uploads/${fetchUrl.slice(idx + "/uploads/".length)}`;
+      res = await fetch(
+        inline && !proxyPath.includes("disposition=")
+          ? `${proxyPath}${proxyPath.includes("?") ? "&" : "?"}disposition=inline`
+          : proxyPath,
+        { headers: getAuthHeaders() }
+      );
+    } else {
+      throw new Error(
+        "This file could not be retrieved from storage. Please ask the creator to re-upload the deliverable."
+      );
+    }
+  }
 
   if (!res.ok) {
     throw new Error(
