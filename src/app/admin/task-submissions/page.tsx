@@ -42,7 +42,6 @@ import TaskSubmissionDrawer from "@/components/tasks/TaskSubmissionDrawer";
 import DeliverableDetailsDrawer, {
   DeliverableDetailsContext,
 } from "@/components/common/DeliverableDetailsDrawer";
-import PdfPreviewModal from "@/components/common/PdfPreviewModal";
 import {
   extractErrorMessage,
   formatEtb,
@@ -52,7 +51,6 @@ import {
   settledValue,
 } from "@/utils/apiHelpers";
 import {
-  downloadDeliverableFile,
   getDynamicDeliverableTypeOptions,
   getDynamicTaskStatusOptions,
   getSubmissionMedia,
@@ -97,10 +95,6 @@ export default function TaskSubmissionsPage() {
     useState<Task | null>(null);
   const [detailsContext, setDetailsContext] =
     useState<DeliverableDetailsContext | null>(null);
-  const [previewFile, setPreviewFile] = useState<{
-    url: string;
-    name: string;
-  } | null>(null);
 
   const fetchSubmissionsAndLookups = useCallback(
     async (showRefreshToast = false) => {
@@ -661,65 +655,30 @@ export default function TaskSubmissionsPage() {
 
                       <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
                         {media.href ? (
-                          media.isFile ? (
-                            <div
-                              className="inline-flex items-center gap-1.5"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setPreviewFile({
-                                    url: media.href!,
-                                    name: media.originalName,
-                                  })
-                                }
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold text-xs bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600/25 transition-colors cursor-pointer"
-                                title={media.originalName}
-                              >
-                                <FileText className="w-3.5 h-3.5 shrink-0" />
-                                <span className="max-w-[130px] truncate">
-                                  {media.originalName}
-                                </span>
-                                <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
-                                  Open PDF
-                                </span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void downloadDeliverableFile(
-                                    media.href!,
-                                    media.downloadName || "deliverable.pdf"
-                                  ).catch((err: unknown) =>
-                                    toast.error(
-                                      err instanceof Error
-                                        ? err.message
-                                        : "Unable to download file."
-                                    )
-                                  )
-                                }
-                                className="p-1.5 rounded-lg bg-bg-app border border-border-subtle text-gray-500 hover:text-brand-accent hover:border-brand-accent/50 transition-colors cursor-pointer"
-                                title="Download file"
-                              >
-                                <Download className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          ) : (
-                            <a
-                              href={media.href}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold text-xs transition-colors bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20"
-                            >
+                          <a
+                            href={media.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold text-xs transition-colors ${
+                              media.isFile
+                                ? "bg-purple-500/10 text-purple-600 dark:text-purple-400 hover:bg-purple-500/20"
+                                : "bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20"
+                            }`}
+                            title={media.isFile ? media.originalName : media.href}
+                          >
+                            {media.isFile ? (
+                              <FileText className="w-3.5 h-3.5 shrink-0" />
+                            ) : (
                               <Video className="w-3.5 h-3.5 shrink-0" />
-                              <span className="max-w-[170px] truncate">
-                                Open Video Link
-                              </span>
-                              <ExternalLink className="w-3 h-3 opacity-60 shrink-0" />
-                            </a>
-                          )
+                            )}
+                            <span className="max-w-[170px] truncate">
+                              {media.isFile
+                                ? media.originalName
+                                : "Open Video Link"}
+                            </span>
+                            <ExternalLink className="w-3 h-3 opacity-60 shrink-0" />
+                          </a>
                         ) : (
                           <span className="text-gray-400 text-xs font-medium">
                             Notes only
@@ -881,65 +840,29 @@ export default function TaskSubmissionsPage() {
                   </div>
 
                   {media.href ? (
-                    media.isFile ? (
-                      <div
-                        className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-bg-app border border-border-subtle"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <FileText className="w-4 h-4 text-emerald-600 shrink-0" />
-                          <span className="text-xs font-semibold text-text-primary truncate">
-                            {media.originalName}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPreviewFile({
-                                url: media.href!,
-                                name: media.originalName,
-                              })
-                            }
-                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
-                          >
-                            Open PDF
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void downloadDeliverableFile(
-                                media.href!,
-                                media.downloadName || "deliverable.pdf"
-                              ).catch((err: unknown) =>
-                                toast.error(
-                                  err instanceof Error
-                                    ? err.message
-                                    : "Unable to download file."
-                                )
-                              )
-                            }
-                            className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-border-subtle bg-bg-surface text-text-primary hover:text-brand-accent flex items-center justify-center cursor-pointer"
-                            title="Download"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <a
-                        href={media.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="min-h-[44px] flex items-center justify-between gap-2 p-2.5 rounded-xl bg-bg-app border border-border-subtle text-xs font-semibold text-blue-500 hover:underline"
-                      >
+                    <a
+                      href={media.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className={`min-h-[44px] flex items-center justify-between gap-2 p-2.5 rounded-xl bg-bg-app border border-border-subtle text-xs font-semibold hover:underline ${
+                        media.isFile ? "text-purple-500" : "text-blue-500"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0 truncate">
+                        {media.isFile ? (
+                          <FileText className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <Video className="w-3.5 h-3.5 shrink-0" />
+                        )}
                         <span className="truncate">
-                          Open Video Link: {media.href}
+                          {media.isFile
+                            ? media.originalName
+                            : `Open Video Link: ${media.href}`}
                         </span>
-                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                      </a>
-                    )
+                      </span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </a>
                   ) : (
                     <div className="p-2.5 rounded-xl bg-bg-app border border-border-subtle text-xs text-gray-400">
                       Notes only
@@ -1010,14 +933,6 @@ export default function TaskSubmissionsPage() {
         usersMap={usersMap}
         primaryActionLabel="Open Review & Approval"
         onPrimaryAction={(t) => setSelectedTaskForReview(t)}
-      />
-
-      {/* In-App PDF Preview Modal */}
-      <PdfPreviewModal
-        isOpen={Boolean(previewFile)}
-        onClose={() => setPreviewFile(null)}
-        fileUrl={previewFile?.url || null}
-        originalName={previewFile?.name}
       />
     </div>
   );

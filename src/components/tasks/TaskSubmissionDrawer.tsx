@@ -32,9 +32,7 @@ import { useToast } from "@/contexts/ToastContext";
 import ConfirmationModal from "@/components/common/ConfirmationModal";
 import { formatEtb, safeDateTime, safeString } from "@/utils/apiHelpers";
 import { getServiceAssetProfile } from "@/utils/serviceAssetHelpers";
-import PdfPreviewModal from "@/components/common/PdfPreviewModal";
 import {
-  downloadDeliverableFile,
   isCleanDisplayName,
   resolveSubmissionAsset,
   resolveTaskRateEtb,
@@ -87,10 +85,6 @@ export default function TaskSubmissionDrawer({
   // Approve confirmation modal state
   const [showApproveConfirm, setShowApproveConfirm] = useState(false);
   const [isApproving, setIsApproving] = useState(false);
-  const [previewFile, setPreviewFile] = useState<{
-    url: string;
-    name: string;
-  } | null>(null);
 
   const taskId = task?.id || "";
 
@@ -662,40 +656,15 @@ export default function TaskSubmissionDrawer({
                             {asset.originalName}
                           </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPreviewFile({
-                                url: asset.href!,
-                                name: asset.originalName,
-                              })
-                            }
-                            className="min-h-[38px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                            <span>Open File (PDF)</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void downloadDeliverableFile(
-                                asset.href!,
-                                asset.downloadName || "deliverable.pdf"
-                              ).catch((err: unknown) =>
-                                toast.error(
-                                  err instanceof Error
-                                    ? err.message
-                                    : "Unable to download file."
-                                )
-                              )
-                            }
-                            className="min-h-[38px] px-3 py-2 rounded-xl border border-border-subtle bg-bg-app hover:border-brand-accent/60 text-text-primary hover:text-brand-accent text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>Download</span>
-                          </button>
-                        </div>
+                        <a
+                          href={asset.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[38px] px-3.5 py-2 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shrink-0"
+                        >
+                          <span>{asset.originalName}</span>
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        </a>
                       </div>
                     ) : (
                       <div className="p-2.5 rounded-lg bg-bg-surface border border-border-subtle text-xs text-gray-500">
@@ -834,12 +803,6 @@ export default function TaskSubmissionDrawer({
         confirmText="Approve & Lock Payroll"
         confirmVariant="warning"
         isLoading={isApproving}
-      />
-      <PdfPreviewModal
-        isOpen={Boolean(previewFile)}
-        onClose={() => setPreviewFile(null)}
-        fileUrl={previewFile?.url || null}
-        originalName={previewFile?.name}
       />
     </SlidingDrawer>
   );

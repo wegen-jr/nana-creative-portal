@@ -43,10 +43,8 @@ import {
   safeDateTime,
   safeString,
 } from "@/utils/apiHelpers";
-import PdfPreviewModal from "@/components/common/PdfPreviewModal";
 import {
   detectMediaKind,
-  downloadDeliverableFile,
   getSubmissionMedia,
   getTaskStatusMeta,
   isCleanDisplayName,
@@ -55,7 +53,6 @@ import {
   sanitizeHttpUrl,
   sortSubmissionsNewestFirst,
 } from "@/utils/workspaceHelpers";
-import { useToast } from "@/contexts/ToastContext";
 import { HydratedPayrollTaskItem } from "@/utils/payrollHydration";
 
 export interface DeliverableDetailsContext {
@@ -92,15 +89,10 @@ export default function DeliverableDetailsDrawer({
   primaryActionLabel,
   onPrimaryAction,
 }: DeliverableDetailsDrawerProps) {
-  const toast = useToast();
   const [liveTask, setLiveTask] = useState<Task | null>(null);
   const [submissions, setSubmissions] = useState<TaskSubmission[]>([]);
   const [selectedSubmissionId, setSelectedSubmissionId] = useState<string>("");
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const [previewFile, setPreviewFile] = useState<{
-    url: string;
-    name: string;
-  } | null>(null);
 
   const targetTaskId =
     context?.task?.id ||
@@ -622,54 +614,17 @@ export default function DeliverableDetailsDrawer({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {media.isFile ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPreviewFile({
-                                url: media.href!,
-                                name: media.originalName,
-                              })
-                            }
-                            className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                            <span>Open File (PDF)</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void downloadDeliverableFile(
-                                media.href!,
-                                media.downloadName || "deliverable.pdf"
-                              ).catch((err: unknown) =>
-                                toast.error(
-                                  err instanceof Error
-                                    ? err.message
-                                    : "Unable to download file."
-                                )
-                              )
-                            }
-                            className="min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl border border-border-subtle bg-bg-app hover:border-brand-accent/60 text-text-primary hover:text-brand-accent text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>Download</span>
-                          </button>
-                        </>
-                      ) : (
-                        <a
-                          href={media.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5"
-                        >
-                          <span>Open Video Link</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      )}
-                    </div>
+                    <a
+                      href={media.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 shrink-0"
+                    >
+                      <span>
+                        {media.isFile ? media.originalName : "Open Video Link"}
+                      </span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </a>
                   </div>
                 </div>
               ) : (
@@ -798,13 +753,6 @@ export default function DeliverableDetailsDrawer({
           )}
         </div>
       </div>
-
-      <PdfPreviewModal
-        isOpen={Boolean(previewFile)}
-        onClose={() => setPreviewFile(null)}
-        fileUrl={previewFile?.url || null}
-        originalName={previewFile?.name}
-      />
     </SlidingDrawer>
   );
 }
