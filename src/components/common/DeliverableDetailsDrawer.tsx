@@ -45,6 +45,7 @@ import {
 } from "@/utils/apiHelpers";
 import {
   detectMediaKind,
+  downloadDeliverableFile,
   getSubmissionMedia,
   getTaskStatusMeta,
   isCleanDisplayName,
@@ -54,6 +55,7 @@ import {
   sanitizeHttpUrl,
   sortSubmissionsNewestFirst,
 } from "@/utils/workspaceHelpers";
+import { useToast } from "@/contexts/ToastContext";
 import { HydratedPayrollTaskItem } from "@/utils/payrollHydration";
 
 export interface DeliverableDetailsContext {
@@ -90,6 +92,7 @@ export default function DeliverableDetailsDrawer({
   primaryActionLabel,
   onPrimaryAction,
 }: DeliverableDetailsDrawerProps) {
+  const toast = useToast();
   const [liveTask, setLiveTask] = useState<Task | null>(null);
   const [submissions, setSubmissions] = useState<TaskSubmission[]>([]);
   const [selectedSubmissionId, setSelectedSubmissionId] = useState<string>("");
@@ -621,9 +624,15 @@ export default function DeliverableDetailsDrawer({
                           <button
                             type="button"
                             onClick={() =>
-                              openDeliverablePdf(
+                              void openDeliverablePdf(
                                 media.href!,
                                 media.originalName
+                              ).catch((err: unknown) =>
+                                toast.error(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Unable to open PDF file."
+                                )
                               )
                             }
                             className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
@@ -631,16 +640,25 @@ export default function DeliverableDetailsDrawer({
                             <ExternalLink className="w-3.5 h-3.5" />
                             <span>Open File (PDF)</span>
                           </button>
-                          <a
-                            href={media.href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            download={media.downloadName || "deliverable.pdf"}
-                            className="min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl border border-border-subtle bg-bg-app hover:border-brand-accent/60 text-text-primary hover:text-brand-accent text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5"
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void downloadDeliverableFile(
+                                media.href!,
+                                media.downloadName || "deliverable.pdf"
+                              ).catch((err: unknown) =>
+                                toast.error(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Unable to download file."
+                                )
+                              )
+                            }
+                            className="min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl border border-border-subtle bg-bg-app hover:border-brand-accent/60 text-text-primary hover:text-brand-accent text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <Download className="w-3.5 h-3.5" />
                             <span>Download</span>
-                          </a>
+                          </button>
                         </>
                       ) : (
                         <a

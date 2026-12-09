@@ -33,6 +33,7 @@ import ConfirmationModal from "@/components/common/ConfirmationModal";
 import { formatEtb, safeDateTime, safeString } from "@/utils/apiHelpers";
 import { getServiceAssetProfile } from "@/utils/serviceAssetHelpers";
 import {
+  downloadDeliverableFile,
   isCleanDisplayName,
   openDeliverablePdf,
   resolveSubmissionAsset,
@@ -661,9 +662,15 @@ export default function TaskSubmissionDrawer({
                           <button
                             type="button"
                             onClick={() =>
-                              openDeliverablePdf(
+                              void openDeliverablePdf(
                                 asset.href!,
                                 asset.originalName
+                              ).catch((err: unknown) =>
+                                toast.error(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Unable to open PDF file."
+                                )
                               )
                             }
                             className="min-h-[38px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
@@ -671,16 +678,25 @@ export default function TaskSubmissionDrawer({
                             <ExternalLink className="w-3.5 h-3.5" />
                             <span>Open File (PDF)</span>
                           </button>
-                          <a
-                            href={asset.href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            download={asset.downloadName || "deliverable.pdf"}
-                            className="min-h-[38px] px-3 py-2 rounded-xl border border-border-subtle bg-bg-app hover:border-brand-accent/60 text-text-primary hover:text-brand-accent text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void downloadDeliverableFile(
+                                asset.href!,
+                                asset.downloadName || "deliverable.pdf"
+                              ).catch((err: unknown) =>
+                                toast.error(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Unable to download file."
+                                )
+                              )
+                            }
+                            className="min-h-[38px] px-3 py-2 rounded-xl border border-border-subtle bg-bg-app hover:border-brand-accent/60 text-text-primary hover:text-brand-accent text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                           >
                             <Download className="w-3.5 h-3.5" />
                             <span>Download</span>
-                          </a>
+                          </button>
                         </div>
                       </div>
                     ) : (

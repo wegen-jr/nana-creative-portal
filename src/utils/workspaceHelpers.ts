@@ -196,38 +196,129 @@ export function resolveSubmissionUrl(raw?: unknown): string | null {
   return null;
 }
 
-/**
- * Opens a deliverable file (PDF/document) in a new browser tab.
- * Converts base64 data: URIs to Blob URLs so Chrome/Brave/Safari render them cleanly.
- */
-export function openDeliverablePdf(
-  fileUrl: string,
-  originalName?: string
-): void {
-  if (typeof window === "undefined" || !fileUrl) return;
-  const trimmed = fileUrl.trim();
-  if (!trimmed.toLowerCase().startsWith("data:")) {
-    window.open(trimmed, "_blank", "noopener,noreferrer");
-    return;
+function normalizeUploadPathSegments(rawPath: string): string {
+  let decoded = rawPath;
+  try {
+    decoded = decodeURIComponent(rawPath);
+  } catch {
+    decoded = rawPath.replace(/%2F/gi, "/");
+  }
+  return decoded
+    .split("/")
+    .map((s) => s.trim())
+    .filter((s) => Boolean(s) && s !== "." && s !== "..")
+    .map((s) => encodeURIComponent(s))
+    .join("/");
+}
+
+function normalizeAnyUploadUrl(url: string): string {
+  const trimmed = url.trim();
+  const apiUploadsIdx = trimmed.indexOf("/api/uploads/");
+  if (apiUploadsIdx !== -1) {
+    const prefix = trimmed.slice(0, apiUploadsIdx);
+    const rest = trimmed.slice(apiUploadsIdx + "/api/uploads/".length);
+    const [pathPart, queryPart] = rest.split("?");
+    const normalized = normalizeUploadPathSegments(pathPart);
+    if (normalized) {
+      return `${prefix}/api/uploads/${normalized}${queryPart ? `?${queryPart}` : ""}`;
+    }
+  }
+  const uploadsIdx = trimmed.indexOf("/uploads/");
+  if (uploadsIdx !== -1 && !trimmed.includes("/api/uploads/")) {
+    const prefix = trimmed.slice(0, uploadsIdx);
+    const rest = trimmed.slice(uploadsIdx + "/uploads/".length);
+    const [pathPart, queryPart] = rest.split("?");
+    const normalized = normalizeUploadPathSegments(pathPart);
+    if (normalized) {
+      return `${prefix}/uploads/${normalized}${queryPart ? `?${queryPart}` : ""}`;
+    }
+  }
+  return trimmed;
+}
+
+function dataUriToBlob(dataUri: string): Blob {
+  const commaIdx = dataUri.indexOf(",");
+  if (commaIdx === -1) {
+    throw new Error("Invalid data URI");
+  }
+  const header = dataUri.slice(0, commaIdx);
+  const payload = dataUri.slice(commaIdx + 1);
+  const mimeMatch = /^data:([^;]+)/i.exec(header);
+  const mime = mimeMatch?.[1] || "application/pdf";
+  const isBase64 = /;base64/i.test(header);
+  const bytes = isBase64
+    ? Uint8Array.from(atob(payload), (c) => c.charCodeAt(0))
+    : new TextEncoder().encode(decodeURIComponent(payload));
+  return new Blob([bytes], { type: mime });
+}
+
+function getAuthHeaders(): Record<string, string> | undefined {
+  if (typeof window === "undefined") return undefined;
+  try {
+    const token = window.localStorage.getItem("nana_auth_token");
+    return token ? { Authorization: `Bearer ${token}` } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function fetchDeliverableBlob(fileUrl: string, inline = false): Promise<Blob> {
+  const normalized = normalizeAnyUploadUrl(fileUrl);
+  if (normalized.toLowerCase().startsWith("data:")) {
+    return dataUriToBlob(normalized);
   }
 
-  try {
-    const commaIdx = trimmed.indexOf(",");
-    if (commaIdx === -1) {
-      window.open(trimmed, "_blank", "noopener,noreferrer");
-      return;
+  let fetchUrl = normalized;
+  if (inline && fetchUrl.includes("/api/uploads/") && !fetchUrl.includes("disposition=")) {
+    fetchUrl += (fetchUrl.includes("?") ? "&" : "?") + "disposition=inline";
+  }
+
+  const isInternalOrBackend =
+    fetchUrl.startsWith("/api/") ||
+    fetchUrl.startsWith(
+      (process.env.NEXT_PUBLIC_API_URL?.trim() || DEFAULT_BACKEND_ORIGIN).replace(
+        /\/+$/,
+        ""
+      )
+    );
+
+  const res = await fetch(fetchUrl, {
+    headers: isInternalOrBackend ? getAuthHeaders() : undefined,
+  });
+
+  if (!res.ok) {
+    let errMsg = `Failed to load file (HTTP ${res.status})`;
+    try {
+      const json = (await res.json()) as { message?: string };
+      if (json?.message) errMsg = json.message;
+    } catch {
+      // ignore non-JSON error
     }
-    const header = trimmed.slice(0, commaIdx);
-    const payload = trimmed.slice(commaIdx + 1);
-    const mimeMatch = /^data:([^;]+)/i.exec(header);
-    const mime = mimeMatch?.[1] || "application/pdf";
-    const isBase64 = /;base64/i.test(header);
+    throw new Error(errMsg);
+  }
 
-    const bytes = isBase64
-      ? Uint8Array.from(atob(payload), (c) => c.charCodeAt(0))
-      : new TextEncoder().encode(decodeURIComponent(payload));
+  const contentType = (res.headers.get("content-type") || "").toLowerCase();
+  if (contentType.includes("application/json")) {
+    const json = (await res.json()) as { message?: string };
+    throw new Error(json?.message || "Server returned an unexpected JSON response.");
+  }
 
-    const blob = new Blob([bytes], { type: mime });
+  return res.blob();
+}
+
+/**
+ * Opens a deliverable file (PDF/document) in a new browser tab.
+ * Handles data: URIs, /api/uploads/ proxies (with auth), and direct https:// URLs.
+ */
+export async function openDeliverablePdf(
+  fileUrl: string,
+  originalName?: string
+): Promise<void> {
+  if (typeof window === "undefined" || !fileUrl) return;
+  const trimmed = normalizeAnyUploadUrl(fileUrl);
+
+  if (trimmed.toLowerCase().startsWith("data:") || trimmed.startsWith("/api/uploads/")) {
+    const blob = await fetchDeliverableBlob(trimmed, true);
     const blobUrl = URL.createObjectURL(blob);
     const win = window.open(blobUrl, "_blank", "noopener,noreferrer");
     if (!win && originalName) {
@@ -237,9 +328,30 @@ export function openDeliverablePdf(
       a.click();
     }
     setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
-  } catch {
-    window.open(trimmed, "_blank", "noopener,noreferrer");
+    return;
   }
+
+  window.open(trimmed, "_blank", "noopener,noreferrer");
+}
+
+/**
+ * Downloads a deliverable file as a Blob, verifying response.ok and non-JSON content
+ * so error JSON is never saved as a broken .pdf file.
+ */
+export async function downloadDeliverableFile(
+  fileUrl: string,
+  originalName?: string
+): Promise<void> {
+  if (typeof window === "undefined" || !fileUrl) return;
+  const blob = await fetchDeliverableBlob(fileUrl, false);
+  const blobUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = originalName?.trim() || "deliverable.pdf";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
 }
 
 export function deriveFilenameFromUrl(
@@ -603,6 +715,60 @@ export interface ResolvedSubmissionAsset {
   actionLabel: string;
 }
 
+export function resolveSubmissionFileUrl(
+  sub: TaskSubmission
+): string | null {
+  const rawRecord = sub as TaskSubmission & {
+    documentUrl?: string;
+    attachmentUrl?: string;
+    downloadUrl?: string;
+    filePath?: string;
+    file_url?: string;
+    original_name?: string;
+    fileName?: string;
+    file?: { url?: string; name?: string; originalName?: string } | null;
+  };
+
+  const explicitName = safeString(
+    sub.originalName ||
+      rawRecord.fileName ||
+      rawRecord.file?.name ||
+      rawRecord.file?.originalName ||
+      rawRecord.original_name
+  ).trim();
+
+  const rawFileUrl =
+    sub.fileUrl ||
+    rawRecord.documentUrl ||
+    rawRecord.attachmentUrl ||
+    rawRecord.file?.url ||
+    rawRecord.file_url ||
+    rawRecord.downloadUrl ||
+    rawRecord.filePath;
+
+  const resolvedDirect = resolveSubmissionUrl(
+    typeof rawFileUrl === "string" ? normalizeAnyUploadUrl(rawFileUrl) : rawFileUrl
+  );
+  if (resolvedDirect) return resolvedDirect;
+
+  const rawKey = safeString(sub.fileKey).trim();
+  if (!rawKey) return null;
+
+  if (rawKey.startsWith("http://") || rawKey.startsWith("https://")) {
+    return sanitizeHttpUrl(normalizeAnyUploadUrl(rawKey));
+  }
+  if (rawKey.startsWith("/")) {
+    return resolveSubmissionUrl(normalizeAnyUploadUrl(rawKey));
+  }
+
+  const encodedSegments = normalizeUploadPathSegments(rawKey);
+  if (!encodedSegments) return null;
+
+  return `/api/uploads/${encodedSegments}${
+    explicitName ? `?name=${encodeURIComponent(explicitName)}` : ""
+  }`;
+}
+
 export function resolveSubmissionAsset(
   sub: TaskSubmission,
   assetProfile?: ServiceAssetProfile
@@ -635,29 +801,7 @@ export function resolveSubmissionAsset(
     .trim()
     .toUpperCase();
 
-  let fileHref = resolveSubmissionUrl(
-    sub.fileUrl ||
-      rawRecord.documentUrl ||
-      rawRecord.attachmentUrl ||
-      rawRecord.file?.url ||
-      rawRecord.file_url ||
-      rawRecord.downloadUrl ||
-      rawRecord.filePath
-  );
-
-  // If fileUrl is absent but fileKey exists, construct a reachable fallback URL
-  if (!fileHref && safeString(sub.fileKey).trim()) {
-    const cleanKey = safeString(sub.fileKey).trim();
-    if (cleanKey.startsWith("http://") || cleanKey.startsWith("https://")) {
-      fileHref = sanitizeHttpUrl(cleanKey);
-    } else if (cleanKey.startsWith("/")) {
-      fileHref = resolveSubmissionUrl(cleanKey);
-    } else {
-      fileHref = `/api/uploads/${encodeURIComponent(cleanKey)}${
-        explicitName ? `?name=${encodeURIComponent(explicitName)}` : ""
-      }`;
-    }
-  }
+  const fileHref = resolveSubmissionFileUrl(sub);
 
   const videoHref = resolveSubmissionUrl(
     sub.videoUrl ||

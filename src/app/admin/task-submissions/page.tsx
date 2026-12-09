@@ -51,6 +51,7 @@ import {
   settledValue,
 } from "@/utils/apiHelpers";
 import {
+  downloadDeliverableFile,
   getDynamicDeliverableTypeOptions,
   getDynamicTaskStatusOptions,
   getSubmissionMedia,
@@ -664,9 +665,15 @@ export default function TaskSubmissionsPage() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  openDeliverablePdf(
+                                  void openDeliverablePdf(
                                     media.href!,
                                     media.originalName
+                                  ).catch((err: unknown) =>
+                                    toast.error(
+                                      err instanceof Error
+                                        ? err.message
+                                        : "Unable to open PDF file."
+                                    )
                                   )
                                 }
                                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold text-xs bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600/25 transition-colors cursor-pointer"
@@ -680,16 +687,25 @@ export default function TaskSubmissionsPage() {
                                   Open PDF
                                 </span>
                               </button>
-                              <a
-                                href={media.href}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                download={media.downloadName || "deliverable.pdf"}
-                                className="p-1.5 rounded-lg bg-bg-app border border-border-subtle text-gray-500 hover:text-brand-accent hover:border-brand-accent/50 transition-colors"
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void downloadDeliverableFile(
+                                    media.href!,
+                                    media.downloadName || "deliverable.pdf"
+                                  ).catch((err: unknown) =>
+                                    toast.error(
+                                      err instanceof Error
+                                        ? err.message
+                                        : "Unable to download file."
+                                    )
+                                  )
+                                }
+                                className="p-1.5 rounded-lg bg-bg-app border border-border-subtle text-gray-500 hover:text-brand-accent hover:border-brand-accent/50 transition-colors cursor-pointer"
                                 title="Download file"
                               >
                                 <Download className="w-3.5 h-3.5" />
-                              </a>
+                              </button>
                             </div>
                           ) : (
                             <a
@@ -882,25 +898,40 @@ export default function TaskSubmissionsPage() {
                           <button
                             type="button"
                             onClick={() =>
-                              openDeliverablePdf(
+                              void openDeliverablePdf(
                                 media.href!,
                                 media.originalName
+                              ).catch((err: unknown) =>
+                                toast.error(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Unable to open PDF file."
+                                )
                               )
                             }
                             className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
                           >
                             Open PDF
                           </button>
-                          <a
-                            href={media.href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            download={media.downloadName || "deliverable.pdf"}
-                            className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-border-subtle bg-bg-surface text-text-primary hover:text-brand-accent flex items-center justify-center"
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void downloadDeliverableFile(
+                                media.href!,
+                                media.downloadName || "deliverable.pdf"
+                              ).catch((err: unknown) =>
+                                toast.error(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Unable to download file."
+                                )
+                              )
+                            }
+                            className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-border-subtle bg-bg-surface text-text-primary hover:text-brand-accent flex items-center justify-center cursor-pointer"
                             title="Download"
                           >
                             <Download className="w-3.5 h-3.5" />
-                          </a>
+                          </button>
                         </div>
                       </div>
                     ) : (
