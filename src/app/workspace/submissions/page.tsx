@@ -481,7 +481,9 @@ export default function MySubmissionsPage() {
                           </a>
                         ) : (
                           <span className="text-gray-400 italic">
-                            Notes only
+                            {media.isFile
+                              ? `${media.originalName} (re-upload required)`
+                              : "Notes only"}
                           </span>
                         )}
                       </td>

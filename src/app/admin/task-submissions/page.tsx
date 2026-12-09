@@ -681,7 +681,9 @@ export default function TaskSubmissionsPage() {
                           </a>
                         ) : (
                           <span className="text-gray-400 text-xs font-medium">
-                            Notes only
+                            {media.isFile
+                              ? `${media.originalName} (re-upload required)`
+                              : "Notes only"}
                           </span>
                         )}
                       </td>

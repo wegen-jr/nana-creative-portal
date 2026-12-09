@@ -196,70 +196,25 @@ export function resolveSubmissionUrl(raw?: unknown): string | null {
   return null;
 }
 
-function getBackendBaseUrl(): string {
-  return (
-    process.env.NEXT_PUBLIC_API_URL?.trim() || DEFAULT_BACKEND_ORIGIN
-  ).replace(/\/+$/, "");
-}
-
-function normalizeUploadPathSegments(rawPath: string): string {
-  let decoded = rawPath;
-  try {
-    decoded = decodeURIComponent(rawPath);
-  } catch {
-    decoded = rawPath.replace(/%2F/gi, "/");
+function isBrokenLegacyUploadPath(url: string): boolean {
+  const lower = url.trim().toLowerCase();
+  if (lower.startsWith("/api/uploads/") || lower.includes("/api/uploads/")) {
+    return true;
   }
-  return decoded
-    .split("/")
-    .map((s) => s.trim())
-    .filter((s) => Boolean(s) && s !== "." && s !== "..")
-    .map((s) => encodeURIComponent(s))
-    .join("/");
-}
-
-function normalizeAnyUploadUrl(url: string): string {
-  const trimmed = url.trim();
-  if (!trimmed) return trimmed;
-
-  const backendBase = getBackendBaseUrl();
-
-  // Rewrite any legacy /api/uploads/... path directly to backend /uploads/...
-  const apiUploadsIdx = trimmed.indexOf("/api/uploads/");
-  if (apiUploadsIdx !== -1) {
-    const rest = trimmed.slice(apiUploadsIdx + "/api/uploads/".length);
-    const [pathPart, queryPart] = rest.split("?");
-    const normalized = normalizeUploadPathSegments(pathPart);
-    if (normalized) {
-      return `${backendBase}/uploads/${normalized}${queryPart ? `?${queryPart}` : ""}`;
-    }
+  if (
+    lower.includes("nana-backend-2jvy.onrender.com/uploads/") ||
+    lower.startsWith("/uploads/")
+  ) {
+    return true;
   }
-
-  // Normalize any %2F in /uploads/... paths while preserving query parameters
-  const uploadsIdx = trimmed.indexOf("/uploads/");
-  if (uploadsIdx !== -1) {
-    const prefix = trimmed.slice(0, uploadsIdx);
-    const rest = trimmed.slice(uploadsIdx + "/uploads/".length);
-    const [pathPart, queryPart] = rest.split("?");
-    const normalized = normalizeUploadPathSegments(pathPart);
-    if (normalized) {
-      const resolvedPrefix = prefix || backendBase;
-      return `${resolvedPrefix}/uploads/${normalized}${queryPart ? `?${queryPart}` : ""}`;
-    }
-  }
-
-  // Decode any accidental %2F in full https:// URLs while preserving query params
-  if (/^https?:\/\//i.test(trimmed)) {
-    const [baseAndPath, queryPart] = trimmed.split("?");
-    const decodedPath = baseAndPath.replace(/%2F/gi, "/");
-    return `${decodedPath}${queryPart ? `?${queryPart}` : ""}`;
-  }
-
-  return trimmed;
+  return false;
 }
 
 export function resolveDeliverableUrl(rawUrl?: unknown): string | null {
   if (typeof rawUrl !== "string") return null;
-  return resolveSubmissionUrl(normalizeAnyUploadUrl(rawUrl));
+  const trimmed = rawUrl.trim();
+  if (!trimmed || isBrokenLegacyUploadPath(trimmed)) return null;
+  return resolveSubmissionUrl(trimmed);
 }
 
 export function deriveFilenameFromUrl(
@@ -625,6 +580,9 @@ export interface ResolvedSubmissionAsset {
 
 export function resolveDocumentHref(sub: TaskSubmission): string | null {
   const rawRecord = sub as TaskSubmission & {
+    type?: string;
+    signedUrl?: string;
+    publicUrl?: string;
     documentUrl?: string;
     attachmentUrl?: string;
     downloadUrl?: string;
@@ -633,36 +591,34 @@ export function resolveDocumentHref(sub: TaskSubmission): string | null {
     file?: { url?: string; name?: string; originalName?: string } | null;
   };
 
-  const rawFileUrl =
-    sub.fileUrl ||
-    rawRecord.documentUrl ||
-    rawRecord.attachmentUrl ||
-    rawRecord.file?.url ||
-    rawRecord.file_url ||
-    rawRecord.downloadUrl ||
-    rawRecord.filePath;
+  const typeUpper = safeString(sub.deliverableType || rawRecord.type)
+    .trim()
+    .toUpperCase();
 
-  const resolvedDirect = resolveSubmissionUrl(
-    typeof rawFileUrl === "string"
-      ? normalizeAnyUploadUrl(rawFileUrl)
-      : rawFileUrl
-  );
-  if (resolvedDirect) return resolvedDirect;
+  const candidates = [
+    rawRecord.signedUrl,
+    rawRecord.publicUrl,
+    sub.fileUrl,
+    rawRecord.documentUrl,
+    rawRecord.attachmentUrl,
+    rawRecord.downloadUrl,
+    rawRecord.file?.url,
+    rawRecord.file_url,
+    rawRecord.filePath,
+    typeUpper === "DOCUMENT_FILE" ? sub.url : undefined,
+  ];
+
+  for (const candidate of candidates) {
+    const resolved = resolveDeliverableUrl(candidate);
+    if (resolved) return resolved;
+  }
 
   const rawKey = safeString(sub.fileKey).trim();
-  if (!rawKey) return null;
-
-  if (rawKey.startsWith("http://") || rawKey.startsWith("https://")) {
-    return sanitizeHttpUrl(normalizeAnyUploadUrl(rawKey));
-  }
-  if (rawKey.startsWith("/")) {
-    return resolveSubmissionUrl(normalizeAnyUploadUrl(rawKey));
+  if (rawKey && /^https?:\/\//i.test(rawKey)) {
+    return resolveDeliverableUrl(rawKey);
   }
 
-  const encodedSegments = normalizeUploadPathSegments(rawKey);
-  if (!encodedSegments) return null;
-
-  return `${getBackendBaseUrl()}/uploads/${encodedSegments}`;
+  return null;
 }
 
 export function resolveSubmissionFileUrl(

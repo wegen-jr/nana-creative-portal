@@ -629,7 +629,9 @@ export default function DeliverableDetailsDrawer({
                 </div>
               ) : (
                 <div className="p-3 rounded-xl bg-bg-surface border border-border-subtle text-xs text-gray-500">
-                  Notes only
+                  {media?.isFile
+                    ? `${media.originalName} — File URL unavailable (re-upload required)`
+                    : "Notes only"}
                 </div>
               )}
 

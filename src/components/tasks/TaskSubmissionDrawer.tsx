@@ -668,7 +668,9 @@ export default function TaskSubmissionDrawer({
                       </div>
                     ) : (
                       <div className="p-2.5 rounded-lg bg-bg-surface border border-border-subtle text-xs text-gray-500">
-                        Notes only
+                        {asset.isFile
+                          ? `${asset.originalName} — File URL unavailable (re-upload required)`
+                          : "Notes only"}
                       </div>
                     )}
 
