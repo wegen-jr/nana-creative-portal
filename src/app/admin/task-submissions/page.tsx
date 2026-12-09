@@ -170,23 +170,46 @@ export default function TaskSubmissionsPage() {
       const submissionResults = await runBatched(
         safeTasks,
         async (task) => {
-          const subs = await taskSubmissionService.getSubmissionsByTaskId(
-            task.id
-          );
-          return (Array.isArray(subs) ? subs : []).map((sub) => ({
-            ...sub,
-            parentTask: task,
-          }));
+          try {
+            const subs = await taskSubmissionService.getSubmissionsByTaskId(
+              task.id
+            );
+            const list =
+              Array.isArray(subs) && subs.length > 0
+                ? subs
+                : Array.isArray(task.submissions)
+                ? task.submissions
+                : [];
+            return list.map((sub) => ({
+              ...sub,
+              parentTask: task,
+            }));
+          } catch {
+            const fallbackList = Array.isArray(task.submissions)
+              ? task.submissions
+              : [];
+            return fallbackList.map((sub) => ({
+              ...sub,
+              parentTask: task,
+            }));
+          }
         },
         5
       );
 
       if (!mountedRef.current) return;
 
+      const seenIds = new Set<string>();
       const allSubmissions: SubmissionWithTask[] = [];
       submissionResults.forEach((res) => {
         if (res.status === "fulfilled" && Array.isArray(res.value)) {
-          allSubmissions.push(...res.value);
+          res.value.forEach((item) => {
+            if (!item) return;
+            const dedupeKey = item.id || `${item.taskId}-${item.createdAt}`;
+            if (seenIds.has(dedupeKey)) return;
+            seenIds.add(dedupeKey);
+            allSubmissions.push(item);
+          });
         }
       });
 
@@ -271,16 +294,18 @@ export default function TaskSubmissionsPage() {
     return submissionsWithTasks.filter((item) => {
       if (!item) return false;
       const task = item.parentTask;
-      const resolved = resolveNames(task);
-      const videoHref = safeString(item.url || item.videoUrl);
+      const resolved = resolveNames(task, item);
+      const media = getSubmissionMedia(item, resolved.assetProfile);
 
       const matchesSearch =
         !q ||
         safeString(task?.title).toLowerCase().includes(q) ||
         resolved.companyName.toLowerCase().includes(q) ||
+        resolved.serviceName.toLowerCase().includes(q) ||
         resolved.assigneeName.toLowerCase().includes(q) ||
         safeString(item.notes).toLowerCase().includes(q) ||
-        videoHref.toLowerCase().includes(q);
+        safeString(item.originalName).toLowerCase().includes(q) ||
+        safeString(media.href).toLowerCase().includes(q);
 
       const currentStatus = safeString(
         task?.status || item.status,
@@ -291,9 +316,9 @@ export default function TaskSubmissionsPage() {
 
       const resolvedType = item.deliverableType
         ? safeString(item.deliverableType).toUpperCase()
-        : videoHref
+        : media.isVideo
         ? "VIDEO_LINK"
-        : item.fileUrl
+        : media.isFile
         ? "DOCUMENT_FILE"
         : "";
       const matchesType =

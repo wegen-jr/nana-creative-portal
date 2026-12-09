@@ -1,14 +1,6 @@
 "use client";
 
-import {
-  AlertTriangle,
-  Banknote,
-  Building2,
-  CheckCircle2,
-  Clock,
-  Layers,
-  RotateCcw,
-} from "lucide-react";
+import { Building2, Layers } from "lucide-react";
 import {
   Company,
   ServiceDepartment,
@@ -16,8 +8,8 @@ import {
   Task,
   TaskSubmission,
 } from "@/types/api.types";
-import { formatEtb, safeString } from "@/utils/apiHelpers";
-import { getTaskStatusMeta, resolveTaskDetails } from "@/utils/workspaceHelpers";
+import { safeString } from "@/utils/apiHelpers";
+import { resolveTaskDetails } from "@/utils/workspaceHelpers";
 
 interface CreatorCalendarTaskCardProps {
   task: Task;
@@ -31,8 +23,8 @@ interface CreatorCalendarTaskCardProps {
 }
 
 /**
- * Luxury Production Schedule–styled task card for Monthly Calendar, Weekly Board,
- * Mobile Agenda, and Unscheduled strips.
+ * Compact, scannable task card for Monthly Calendar and Weekly Board views.
+ * Displays only Task Title, Client Company Name, and Service Department pill.
  */
 export default function CreatorCalendarTaskCard({
   task,
@@ -53,7 +45,6 @@ export default function CreatorCalendarTaskCard({
     payrollTasksMap,
     submissions?.[0]
   );
-  const statusMeta = getTaskStatusMeta(task.status);
   const statusUpper = safeString(task.status, "PENDING").toUpperCase();
 
   const cardSurfaceClass =
@@ -69,62 +60,32 @@ export default function CreatorCalendarTaskCard({
     <button
       type="button"
       onClick={() => onSelect(task)}
-      className={`w-full min-h-[44px] text-left rounded-xl border transition-all cursor-pointer shadow-xs hover:shadow-md flex flex-col gap-1.5 ${
-        compact ? "p-2" : "p-3"
+      className={`w-full min-h-[44px] text-left rounded-xl border transition-all cursor-pointer shadow-xs hover:shadow-md flex flex-col gap-1 ${
+        compact ? "p-2" : "p-2.5"
       } ${cardSurfaceClass}`}
     >
-      {/* Top Row: Task Title + Urgent Badge */}
-      <div className="flex items-start justify-between gap-1.5 w-full">
-        <span
-          className={`font-extrabold text-text-primary leading-snug line-clamp-2 ${
-            compact ? "text-[11px]" : "text-xs"
-          }`}
-        >
-          {safeString(task.title, "Untitled Task")}
-        </span>
-        {task.isUrgent && (
-          <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-red-500/15 text-red-500 border border-red-500/25">
-            <AlertTriangle className="w-2.5 h-2.5" />
-            <span>URGENT</span>
-          </span>
-        )}
-      </div>
+      {/* 1. Task Title (bold, single-line truncate) */}
+      <span
+        className={`font-bold text-text-primary leading-snug truncate w-full block ${
+          compact ? "text-[11px]" : "text-xs"
+        }`}
+      >
+        {safeString(task.title, "Untitled Task")}
+      </span>
 
-      {/* Client Company */}
+      {/* 2. Client Company Name (subtle secondary line with building icon) */}
       <div className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300 min-w-0 w-full">
         <Building2 className="w-3 h-3 text-[#8CC63F] shrink-0" />
-        <span className="font-semibold truncate">{info.companyName}</span>
+        <span className="font-medium truncate">{info.companyName}</span>
       </div>
 
-      {/* Service Department & Pricing Tier */}
-      <div className="flex items-center gap-1 flex-wrap w-full">
+      {/* 3. Task Category (compact Service Department pill) */}
+      <div className="flex items-center w-full pt-0.5">
         <span
           className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold max-w-full truncate ${info.assetProfile.badgeClass}`}
         >
           <Layers className="w-2.5 h-2.5 shrink-0" />
           <span className="truncate">{info.assetProfile.departmentName}</span>
-        </span>
-        {info.tierName !== "—" && (
-          <span className="text-[10px] font-medium text-gray-500 dark:text-gray-400 truncate">
-            {info.tierName}
-          </span>
-        )}
-      </div>
-
-      {/* Bottom Row: Locked ETB Rate + Color-Coded Status Pill */}
-      <div className="pt-1.5 mt-0.5 border-t border-border-subtle/70 flex items-center justify-between gap-1.5 flex-wrap w-full">
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-mono font-bold text-[10px] shrink-0">
-          <Banknote className="w-3 h-3" />
-          <span>{formatEtb(info.rateEtb)}</span>
-        </span>
-
-        <span
-          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${statusMeta.pillClass}`}
-        >
-          {statusUpper === "APPROVED" && <CheckCircle2 className="w-2.5 h-2.5" />}
-          {statusUpper === "SUBMITTED" && <Clock className="w-2.5 h-2.5" />}
-          {statusUpper === "REVISION" && <RotateCcw className="w-2.5 h-2.5" />}
-          <span>{statusMeta.label}</span>
         </span>
       </div>
     </button>

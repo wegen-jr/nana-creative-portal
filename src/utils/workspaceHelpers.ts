@@ -137,6 +137,8 @@ export function resolveTaskRateEtb(
   });
 }
 
+const DEFAULT_BACKEND_ORIGIN = "https://nana-backend-2jvy.onrender.com";
+
 export function sanitizeHttpUrl(raw?: unknown): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
@@ -150,6 +152,19 @@ export function sanitizeHttpUrl(raw?: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+export function resolveSubmissionUrl(raw?: unknown): string | null {
+  const direct = sanitizeHttpUrl(raw);
+  if (direct) return direct;
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/")) return null;
+  if (trimmed.startsWith("/api/")) return trimmed;
+  const backendBase = (
+    process.env.NEXT_PUBLIC_API_URL?.trim() || DEFAULT_BACKEND_ORIGIN
+  ).replace(/\/+$/, "");
+  return `${backendBase}${trimmed}`;
 }
 
 export function deriveFilenameFromUrl(
@@ -503,16 +518,25 @@ export function getSubmissionMedia(
   sub: TaskSubmission,
   assetProfile?: ServiceAssetProfile
 ) {
-  const videoHref = sanitizeHttpUrl(sub.url || sub.videoUrl);
-  const fileHref = sanitizeHttpUrl(sub.fileUrl);
+  const rawRecord = sub as TaskSubmission & {
+    file_url?: string;
+    original_name?: string;
+    fileName?: string;
+  };
+  const videoHref = resolveSubmissionUrl(sub.url || sub.videoUrl);
+  const fileHref = resolveSubmissionUrl(sub.fileUrl || rawRecord.file_url);
+  const typeUpper = safeString(sub.deliverableType).trim().toUpperCase();
   const isFile =
-    sub.deliverableType === "DOCUMENT_FILE" ||
+    typeUpper === "DOCUMENT_FILE" ||
     (Boolean(fileHref) && !videoHref);
   const isVideo =
-    !isFile && (sub.deliverableType === "VIDEO_LINK" || Boolean(videoHref));
+    !isFile && (typeUpper === "VIDEO_LINK" || Boolean(videoHref));
   const href = isFile ? fileHref || videoHref : videoHref || fileHref;
+  const explicitName = safeString(
+    sub.originalName || rawRecord.original_name || rawRecord.fileName
+  ).trim();
   const downloadName = isFile
-    ? safeString(sub.originalName).trim() ||
+    ? explicitName ||
       (href
         ? deriveFilenameFromUrl(
             href,
@@ -521,7 +545,10 @@ export function getSubmissionMedia(
         : "deliverable-file")
     : "";
   const label = isFile
-    ? downloadName || assetProfile?.deliverableFileBadge || "Deliverable File"
+    ? explicitName ||
+      downloadName ||
+      assetProfile?.deliverableFileBadge ||
+      "Deliverable File"
     : isVideo
     ? assetProfile?.deliverableLinkBadge || "Open Video Link"
     : assetProfile?.notesOnlyLabel || "Delivery Notes";

@@ -19,6 +19,7 @@ import {
   Video,
   Layers,
   Mail,
+  Download,
 } from "lucide-react";
 import SlidingDrawer from "@/components/common/SlidingDrawer";
 import {
@@ -76,8 +77,7 @@ export default function TaskSubmissionDrawer({
     "VIDEO_LINK" | "DOCUMENT_FILE"
   >("VIDEO_LINK");
   const [videoUrl, setVideoUrl] = useState("");
-  const [fileUrl, setFileUrl] = useState("");
-  const [originalName, setOriginalName] = useState("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [submissionNotes, setSubmissionNotes] = useState("");
   const [isSubmittingWork, setIsSubmittingWork] = useState(false);
 
@@ -125,8 +125,7 @@ export default function TaskSubmissionDrawer({
       setShowSubmitWork(false);
       setDeliverableMode(assetProfile.defaultDeliverableMode);
       setVideoUrl("");
-      setFileUrl("");
-      setOriginalName("");
+      setSelectedFile(null);
       setSubmissionNotes("");
 
       setLoadingSubmissions(true);
@@ -250,14 +249,8 @@ export default function TaskSubmissionDrawer({
         return;
       }
     } else {
-      if (!fileUrl.trim()) {
-        toast.error(`Please provide a valid ${assetProfile.fileOptionLabel.toLowerCase()} URL.`);
-        return;
-      }
-      try {
-        new URL(fileUrl.trim());
-      } catch {
-        toast.error("Please enter a valid file URL (including https://).");
+      if (!selectedFile) {
+        toast.error(`Please select a ${assetProfile.fileOptionLabel.toLowerCase()} to upload.`);
         return;
       }
     }
@@ -270,15 +263,8 @@ export default function TaskSubmissionDrawer({
           notes: submissionNotes.trim() || undefined,
         });
       } else {
-        const derivedName =
-          originalName.trim() ||
-          fileUrl.trim().split("/").pop()?.split("?")[0] ||
-          assetProfile.fileNamePlaceholder;
-        const fileKey = `submissions/${task.id}/${Date.now()}-${derivedName}`;
         await taskSubmissionService.submitFile(task.id, {
-          fileKey,
-          fileUrl: fileUrl.trim(),
-          originalName: derivedName,
+          file: selectedFile!,
           notes: submissionNotes.trim() || undefined,
         });
       }
@@ -286,8 +272,7 @@ export default function TaskSubmissionDrawer({
       toast.success("Deliverable submitted for review.");
       setShowSubmitWork(false);
       setVideoUrl("");
-      setFileUrl("");
-      setOriginalName("");
+      setSelectedFile(null);
       setSubmissionNotes("");
       onSuccess();
       await loadSubmissions();
@@ -539,31 +524,21 @@ export default function TaskSubmissionDrawer({
                   />
                 </div>
               ) : (
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-gray-400 uppercase mb-1">
-                      {assetProfile.fileInputLabel}
-                    </label>
-                    <input
-                      type="url"
-                      value={fileUrl}
-                      onChange={(e) => setFileUrl(e.target.value)}
-                      placeholder={assetProfile.fileInputPlaceholder}
-                      className="w-full h-11 px-3 rounded-xl border border-border-subtle text-xs font-mono text-text-primary outline-none bg-bg-surface focus:border-brand-accent"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-gray-400 uppercase mb-1">
-                      Deliverable Filename
-                    </label>
-                    <input
-                      type="text"
-                      value={originalName}
-                      onChange={(e) => setOriginalName(e.target.value)}
-                      placeholder={assetProfile.fileNamePlaceholder}
-                      className="w-full h-11 px-3 rounded-xl border border-border-subtle text-xs text-text-primary outline-none bg-bg-surface focus:border-brand-accent"
-                    />
-                  </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-400 uppercase mb-1">
+                    {assetProfile.fileInputLabel}
+                  </label>
+                  <input
+                    type="file"
+                    accept=".pdf,.doc,.docx,.txt,.zip,.csv,.xlsx,.pptx,.png,.jpg,.jpeg,.webp"
+                    onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                    className="w-full p-2 rounded-xl border border-border-subtle text-xs text-text-primary outline-none bg-bg-surface focus:border-brand-accent file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-brand-primary file:text-white cursor-pointer"
+                  />
+                  {selectedFile && (
+                    <p className="text-[11px] text-gray-500 mt-1 truncate">
+                      Selected: <span className="font-semibold text-text-primary">{selectedFile.name}</span>
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -676,10 +651,11 @@ export default function TaskSubmissionDrawer({
                           href={sub.fileUrl}
                           target="_blank"
                           rel="noopener noreferrer"
+                          download={sub.originalName || "deliverable-file"}
                           className="min-h-[36px] px-2 text-xs font-bold text-brand-primary dark:text-brand-accent flex items-center gap-1 hover:underline shrink-0"
                         >
-                          <span>Open File</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Download File</span>
+                          <Download className="w-3.5 h-3.5" />
                         </a>
                       </div>
                     )}

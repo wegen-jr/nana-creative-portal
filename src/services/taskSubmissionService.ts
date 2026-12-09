@@ -66,9 +66,34 @@ export const taskSubmissionService = {
 
   async submitFile(
     taskId: string,
-    dto: CreateFileSubmissionDto
+    payload:
+      | FormData
+      | { file: File | Blob; notes?: string }
+      | CreateFileSubmissionDto
   ): Promise<TaskSubmission> {
     const cleanId = normalizeTaskId(taskId);
+    if (typeof FormData !== "undefined" && payload instanceof FormData) {
+      const response = await apiClient.post<unknown>(
+        `/tasks/${cleanId}/submissions/file`,
+        payload
+      );
+      return unwrapItem<TaskSubmission>(response.data);
+    }
+
+    if ("file" in payload && payload.file) {
+      const formData = new FormData();
+      formData.append("file", payload.file);
+      if (payload.notes?.trim()) {
+        formData.append("notes", payload.notes.trim());
+      }
+      const response = await apiClient.post<unknown>(
+        `/tasks/${cleanId}/submissions/file`,
+        formData
+      );
+      return unwrapItem<TaskSubmission>(response.data);
+    }
+
+    const dto = payload as CreateFileSubmissionDto;
     const response = await apiClient.post<unknown>(
       `/tasks/${cleanId}/submissions/file`,
       {
