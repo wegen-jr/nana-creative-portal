@@ -71,6 +71,13 @@ export function unwrapItem<T>(payload: unknown): T {
     if ("data" in obj && obj.data !== undefined && obj.data !== null) {
       return obj.data as T;
     }
+    if (
+      "submission" in obj &&
+      obj.submission !== undefined &&
+      obj.submission !== null
+    ) {
+      return obj.submission as T;
+    }
   }
   return payload as T;
 }

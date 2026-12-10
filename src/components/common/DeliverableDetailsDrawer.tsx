@@ -747,17 +747,12 @@ export default function DeliverableDetailsDrawer({
                   </div>
                 </div>
               ) : (
-                <div className="p-3.5 rounded-xl bg-bg-surface border border-border-subtle text-xs text-gray-500 flex items-center justify-between gap-2">
+                <div className="p-3.5 rounded-xl bg-bg-surface border border-border-subtle text-xs text-gray-500">
                   <span className="font-medium text-text-primary">
                     {media?.isFile && media.originalName
                       ? media.originalName
                       : "Notes only"}
                   </span>
-                  {media?.isFile && (
-                    <span className="text-[11px] text-amber-600 dark:text-amber-400">
-                      No direct storage URL saved on this legacy record
-                    </span>
-                  )}
                 </div>
               )}
 

@@ -32,14 +32,6 @@ const SAFE_DATA_URI_PREFIXES = [
   "data:text/plain",
 ];
 
-const DEFAULT_BACKEND_ORIGIN = "https://nana-backend-2jvy.onrender.com";
-
-function getBackendOrigin(): string {
-  return (
-    process.env.NEXT_PUBLIC_API_URL?.trim() || DEFAULT_BACKEND_ORIGIN
-  ).replace(/\/+$/, "");
-}
-
 function getStorageBaseUrl(): string {
   return (
     process.env.NEXT_PUBLIC_STORAGE_URL?.trim() ||
@@ -60,9 +52,8 @@ function isStorageObjectKey(pathOrKey: string): boolean {
 }
 
 /**
- * Detects legacy/polluted URLs where the frontend or DB prepended the NestJS API origin
- * onto a storage object key (e.g. https://nana-backend-2jvy.onrender.com/companies/...),
- * which hits CompaniesController and returns 404.
+ * Extracts a bare relative storage object key (e.g. companies/..., tasks/...)
+ * when no http:// or https:// scheme is present.
  */
 export function extractLegacyStorageKey(rawUrl: string): string | null {
   const trimmed = rawUrl.trim();
@@ -73,25 +64,12 @@ export function extractLegacyStorageKey(rawUrl: string): string | null {
     return isStorageObjectKey(cleaned) ? cleaned : null;
   }
 
-  try {
-    const parsed = new URL(trimmed);
-    const backendHost = new URL(getBackendOrigin()).host;
-    if (parsed.host === backendHost) {
-      const cleaned = parsed.pathname.replace(/^\/+/, "");
-      if (isStorageObjectKey(cleaned)) {
-        return cleaned;
-      }
-    }
-  } catch {
-    // ignore invalid URL
-  }
-
   return null;
 }
 
 /**
- * Resolves a hosted document URL directly (matching Video URL's resolveSubmissionUrl pattern)
- * without prepending NEXT_PUBLIC_API_URL onto storage keys like companies/... or tasks/...
+ * Resolves a hosted document URL directly without blocking valid http/https URLs
+ * and without prepending NEXT_PUBLIC_API_URL onto bare storage keys.
  */
 export function resolveDirectDocumentUrl(rawUrl?: unknown): string | null {
   if (typeof rawUrl !== "string") return null;
@@ -113,14 +91,6 @@ export function resolveDirectDocumentUrl(rawUrl?: unknown): string | null {
       : null;
   }
 
-  // Never route a storage object key (companies/..., tasks/...) or a polluted
-  // backend-origin storage URL through the NestJS API origin.
-  const legacyKey = extractLegacyStorageKey(trimmed);
-  if (legacyKey) {
-    const storageBase = getStorageBaseUrl();
-    return storageBase ? `${storageBase}/${legacyKey}` : null;
-  }
-
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === "http:" || parsed.protocol === "https:") {
@@ -132,6 +102,12 @@ export function resolveDirectDocumentUrl(rawUrl?: unknown): string | null {
 
   if (trimmed.startsWith("/api/")) return trimmed;
 
+  const bareKey = extractLegacyStorageKey(trimmed);
+  if (bareKey) {
+    const storageBase = getStorageBaseUrl();
+    return storageBase ? `${storageBase}/${bareKey}` : null;
+  }
+
   if (/^[a-z0-9.-]+\.[a-z]{2,}(\/|$|\?|#)/i.test(trimmed)) {
     return `https://${trimmed}`;
   }
@@ -140,28 +116,39 @@ export function resolveDirectDocumentUrl(rawUrl?: unknown): string | null {
 }
 
 /**
- * Resolves the viewable document URL from a TaskSubmission record.
+ * Resolves the viewable document URL from a raw TaskSubmission record,
+ * checking all possible backend URL field names.
  */
 export function resolveSubmissionDocumentHref(
   sub: TaskSubmission
 ): string | null {
   const rawRecord = sub as TaskSubmission & {
     type?: string;
+    file_url?: string;
+    documentUrl?: string;
+    document_url?: string;
     signedUrl?: string;
     signed_url?: string;
+    downloadUrl?: string;
+    download_url?: string;
+    assetUrl?: string;
+    asset_url?: string;
+    mediaUrl?: string;
+    media_url?: string;
+    attachmentUrl?: string;
+    attachment_url?: string;
     publicUrl?: string;
     public_url?: string;
-    documentUrl?: string;
-    attachmentUrl?: string;
-    downloadUrl?: string;
-    filePath?: string;
-    file_url?: string;
     deliverableUrl?: string;
+    deliverable_url?: string;
+    filePath?: string;
+    file_path?: string;
     file?: {
       url?: string;
       fileUrl?: string;
       signedUrl?: string;
       downloadUrl?: string;
+      documentUrl?: string;
       name?: string;
       originalName?: string;
     } | null;
@@ -171,27 +158,39 @@ export function resolveSubmissionDocumentHref(
     .trim()
     .toUpperCase();
 
-  const urlLooksLikeDoc = /\.(pdf|docx?|xlsx?|pptx?|csv|txt|zip|png|jpe?g|webp)(\?|$|#)/i.test(
+  const urlLooksLikeDoc = /\.(pdf|docx?|xlsx?|pptx?|csv|txt|zip|png|jpe?g|webp|gif|svg)(\?|$|#)/i.test(
     safeString(sub.url).trim()
   );
 
   const candidates = [
     sub.fileUrl,
+    rawRecord.file_url,
+    rawRecord.documentUrl,
+    rawRecord.document_url,
     rawRecord.signedUrl,
     rawRecord.signed_url,
     rawRecord.downloadUrl,
-    rawRecord.documentUrl,
+    rawRecord.download_url,
+    rawRecord.assetUrl,
+    rawRecord.asset_url,
+    rawRecord.mediaUrl,
+    rawRecord.media_url,
     rawRecord.attachmentUrl,
+    rawRecord.attachment_url,
     rawRecord.publicUrl,
     rawRecord.public_url,
+    rawRecord.deliverableUrl,
+    rawRecord.deliverable_url,
+    rawRecord.filePath,
+    rawRecord.file_path,
     rawRecord.file?.fileUrl,
     rawRecord.file?.url,
     rawRecord.file?.signedUrl,
     rawRecord.file?.downloadUrl,
-    rawRecord.file_url,
-    rawRecord.filePath,
-    rawRecord.deliverableUrl,
-    typeUpper === "DOCUMENT_FILE" || urlLooksLikeDoc ? sub.url : undefined,
+    rawRecord.file?.documentUrl,
+    typeUpper === "DOCUMENT_FILE" || urlLooksLikeDoc || !sub.videoUrl
+      ? sub.url
+      : undefined,
   ];
 
   for (const candidate of candidates) {
