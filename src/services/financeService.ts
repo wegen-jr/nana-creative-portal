@@ -10,7 +10,7 @@ import {
   RevenueRecord,
   UpdateExpenseDto,
   UpdateRevenueDto,
-} from "@/types/api.types";
+} from "@/types/finance";
 import { unwrapItem, unwrapList } from "@/utils/apiHelpers";
 
 /**
