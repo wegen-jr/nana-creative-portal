@@ -21,6 +21,7 @@ import {
 } from "@/utils/serviceAssetHelpers";
 import { resolveLockedRateEtb } from "@/utils/pricing";
 import {
+  extractLegacyStorageKey,
   resolveDirectDocumentUrl,
   resolveSubmissionDocumentHref,
 } from "@/utils/documentStorage";
@@ -141,8 +142,6 @@ export function resolveTaskRateEtb(
   });
 }
 
-const DEFAULT_BACKEND_ORIGIN = "https://nana-backend-2jvy.onrender.com";
-
 export function sanitizeHttpUrl(raw?: unknown): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
@@ -169,11 +168,17 @@ const SAFE_DATA_URI_PREFIXES = [
 ];
 
 export function resolveSubmissionUrl(raw?: unknown): string | null {
-  const direct = sanitizeHttpUrl(raw);
-  if (direct) return direct;
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
+
+  if (extractLegacyStorageKey(trimmed)) {
+    return resolveDirectDocumentUrl(trimmed);
+  }
+
+  const direct = sanitizeHttpUrl(trimmed);
+  if (direct) return direct;
+
   const lower = trimmed.toLowerCase();
   if (
     lower.startsWith("javascript:") ||
@@ -188,12 +193,6 @@ export function resolveSubmissionUrl(raw?: unknown): string | null {
       : null;
   }
   if (trimmed.startsWith("/api/")) return trimmed;
-  if (trimmed.startsWith("/")) {
-    const backendBase = (
-      process.env.NEXT_PUBLIC_API_URL?.trim() || DEFAULT_BACKEND_ORIGIN
-    ).replace(/\/+$/, "");
-    return `${backendBase}${trimmed}`;
-  }
   if (/^[a-z0-9.-]+\.[a-z]{2,}(\/|$|\?|#)/i.test(trimmed)) {
     return sanitizeHttpUrl(`https://${trimmed}`);
   }

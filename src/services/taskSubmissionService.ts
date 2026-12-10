@@ -7,7 +7,10 @@ import {
   TaskSubmission,
 } from "@/types/api.types";
 import { unwrapItem, unwrapList } from "@/utils/apiHelpers";
-import { buildMultipartFormData } from "@/utils/documentStorage";
+import {
+  buildMultipartFormData,
+  resolveDirectDocumentUrl,
+} from "@/utils/documentStorage";
 
 /**
  * Task Submissions Service aligned with live /tasks/{taskId}/submissions endpoints:
@@ -93,11 +96,17 @@ export const taskSubmissionService = {
     }
 
     const dto = payload as CreateFileSubmissionDto;
+    const resolvedFileUrl = resolveDirectDocumentUrl(dto.fileUrl);
+    if (!resolvedFileUrl) {
+      throw new Error(
+        "Invalid fileUrl: expected a full storage URL, not a bare storage key."
+      );
+    }
     const response = await apiClient.post<unknown>(
       `/tasks/${cleanId}/submissions/file`,
       {
         fileKey: dto.fileKey.trim(),
-        fileUrl: dto.fileUrl.trim(),
+        fileUrl: resolvedFileUrl,
         originalName: dto.originalName.trim(),
         notes: dto.notes?.trim() || undefined,
       }
@@ -109,8 +118,9 @@ export const taskSubmissionService = {
     taskId: string,
     submissionId: string
   ): Promise<unknown> {
+    const cleanId = normalizeTaskId(taskId);
     const response = await apiClient.patch<unknown>(
-      `/tasks/${taskId}/submissions/${submissionId}/approve`
+      `/tasks/${cleanId}/submissions/${submissionId}/approve`
     );
     return unwrapItem<unknown>(response.data);
   },
@@ -120,8 +130,9 @@ export const taskSubmissionService = {
     submissionId: string,
     dto: RejectSubmissionDto
   ): Promise<unknown> {
+    const cleanId = normalizeTaskId(taskId);
     const response = await apiClient.patch<unknown>(
-      `/tasks/${taskId}/submissions/${submissionId}/reject`,
+      `/tasks/${cleanId}/submissions/${submissionId}/reject`,
       {
         adminFeedback: dto.adminFeedback.trim(),
       }
