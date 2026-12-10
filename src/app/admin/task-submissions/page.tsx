@@ -58,6 +58,7 @@ import {
   resolveTaskDetails,
 } from "@/utils/workspaceHelpers";
 import { getServiceAssetProfile } from "@/utils/serviceAssetHelpers";
+import { inferStorageBaseFromCompanies } from "@/utils/documentStorage";
 
 interface SubmissionWithTask extends TaskSubmission {
   parentTask?: Task;
@@ -302,13 +303,18 @@ export default function TaskSubmissionsPage() {
     [companiesMap, servicesMap, tiersMap, usersMap, payrollTasksMap]
   );
 
+  const storageBase = useMemo(
+    () => inferStorageBaseFromCompanies(companiesMap),
+    [companiesMap]
+  );
+
   const filteredSubmissions = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return submissionsWithTasks.filter((item) => {
       if (!item) return false;
       const task = item.parentTask;
       const resolved = resolveNames(task, item);
-      const media = getSubmissionMedia(item, resolved.assetProfile);
+      const media = getSubmissionMedia(item, resolved.assetProfile, storageBase);
 
       const matchesSearch =
         !q ||
@@ -345,6 +351,7 @@ export default function TaskSubmissionsPage() {
     statusFilter,
     typeFilter,
     resolveNames,
+    storageBase,
   ]);
 
   const totalSubmissions = submissionsWithTasks.length;
@@ -616,7 +623,11 @@ export default function TaskSubmissionsPage() {
                   const parent = sub.parentTask;
                   const resolved = resolveNames(parent, sub);
                   const status = parent?.status || sub.status || "SUBMITTED";
-                  const media = getSubmissionMedia(sub, resolved.assetProfile);
+                  const media = getSubmissionMedia(
+                    sub,
+                    resolved.assetProfile,
+                    storageBase
+                  );
                   const submitterName = isCleanDisplayName(sub.submittedBy?.name)
                     ? sub.submittedBy!.name
                     : isCleanDisplayName(sub.user?.name)
@@ -793,7 +804,11 @@ export default function TaskSubmissionsPage() {
               const parent = sub.parentTask;
               const resolved = resolveNames(parent, sub);
               const status = parent?.status || sub.status || "SUBMITTED";
-              const media = getSubmissionMedia(sub, resolved.assetProfile);
+              const media = getSubmissionMedia(
+                sub,
+                resolved.assetProfile,
+                storageBase
+              );
               const submitterName = isCleanDisplayName(sub.submittedBy?.name)
                 ? sub.submittedBy!.name
                 : isCleanDisplayName(sub.user?.name)

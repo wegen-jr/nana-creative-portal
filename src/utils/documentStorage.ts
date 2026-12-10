@@ -68,10 +68,51 @@ export function extractLegacyStorageKey(rawUrl: string): string | null {
 }
 
 /**
+ * Infers the public storage base URL from registered company documentUrl records
+ * when the backend returns a bare fileKey (e.g. companies/...) without fileUrl
+ * and NEXT_PUBLIC_STORAGE_URL is not configured.
+ */
+export function inferStorageBaseFromCompanies(
+  companiesMap?: Record<string, { documentUrl?: string | null }>
+): string | null {
+  if (!companiesMap) return null;
+  let signedCandidate: string | null = null;
+
+  for (const company of Object.values(companiesMap)) {
+    const docUrl = typeof company?.documentUrl === "string"
+      ? company.documentUrl.trim()
+      : "";
+    if (!docUrl) continue;
+    try {
+      const parsed = new URL(docUrl);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") continue;
+      const idx = parsed.pathname.indexOf("/companies/");
+      if (idx !== -1) {
+        const prefix = parsed.pathname.slice(0, idx);
+        const base = `${parsed.origin}${prefix}`;
+        if (!parsed.search) {
+          return base;
+        }
+        if (!signedCandidate) {
+          signedCandidate = base;
+        }
+      }
+    } catch {
+      // ignore invalid URLs
+    }
+  }
+
+  return signedCandidate;
+}
+
+/**
  * Resolves a hosted document URL directly without blocking valid http/https URLs
  * and without prepending NEXT_PUBLIC_API_URL onto bare storage keys.
  */
-export function resolveDirectDocumentUrl(rawUrl?: unknown): string | null {
+export function resolveDirectDocumentUrl(
+  rawUrl?: unknown,
+  fallbackStorageBase?: string | null
+): string | null {
   if (typeof rawUrl !== "string") return null;
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
@@ -104,7 +145,10 @@ export function resolveDirectDocumentUrl(rawUrl?: unknown): string | null {
 
   const bareKey = extractLegacyStorageKey(trimmed);
   if (bareKey) {
-    const storageBase = getStorageBaseUrl();
+    const storageBase = (
+      getStorageBaseUrl() ||
+      (fallbackStorageBase ? fallbackStorageBase.trim().replace(/\/+$/, "") : "")
+    );
     return storageBase ? `${storageBase}/${bareKey}` : null;
   }
 
@@ -120,7 +164,8 @@ export function resolveDirectDocumentUrl(rawUrl?: unknown): string | null {
  * checking all possible backend URL field names.
  */
 export function resolveSubmissionDocumentHref(
-  sub: TaskSubmission
+  sub: TaskSubmission,
+  fallbackStorageBase?: string | null
 ): string | null {
   const rawRecord = sub as TaskSubmission & {
     type?: string;
@@ -194,13 +239,13 @@ export function resolveSubmissionDocumentHref(
   ];
 
   for (const candidate of candidates) {
-    const resolved = resolveDirectDocumentUrl(candidate);
+    const resolved = resolveDirectDocumentUrl(candidate, fallbackStorageBase);
     if (resolved) return resolved;
   }
 
   const rawKey = safeString(sub.fileKey).trim();
   if (rawKey) {
-    return resolveDirectDocumentUrl(rawKey);
+    return resolveDirectDocumentUrl(rawKey, fallbackStorageBase);
   }
 
   return null;

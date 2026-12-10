@@ -58,6 +58,7 @@ import {
   sortSubmissionsNewestFirst,
 } from "@/utils/workspaceHelpers";
 import { HydratedPayrollTaskItem } from "@/utils/payrollHydration";
+import { inferStorageBaseFromCompanies } from "@/utils/documentStorage";
 
 export interface DeliverableDetailsContext {
   task?: Task | null;
@@ -358,8 +359,12 @@ export default function DeliverableDetailsDrawer({
   const rawAssetsHref = sanitizeHttpUrl(
     mergedTask.rawAssetsUrl || payrollItem?.rawAssetsUrl
   );
+  const storageBase = useMemo(
+    () => inferStorageBaseFromCompanies(companiesMap),
+    [companiesMap]
+  );
   const media = activeSubmission
-    ? getSubmissionMedia(activeSubmission, resolved.assetProfile)
+    ? getSubmissionMedia(activeSubmission, resolved.assetProfile, storageBase)
     : null;
   const previewIsImage = Boolean(media?.href && isImageUrl(media.href));
 

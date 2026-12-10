@@ -569,14 +569,16 @@ export function resolveDocumentHref(sub: TaskSubmission): string | null {
 }
 
 export function resolveSubmissionFileUrl(
-  sub: TaskSubmission
+  sub: TaskSubmission,
+  fallbackStorageBase?: string | null
 ): string | null {
-  return resolveSubmissionDocumentHref(sub);
+  return resolveSubmissionDocumentHref(sub, fallbackStorageBase);
 }
 
 export function resolveSubmissionAsset(
   sub: TaskSubmission,
-  assetProfile?: ServiceAssetProfile
+  assetProfile?: ServiceAssetProfile,
+  fallbackStorageBase?: string | null
 ): ResolvedSubmissionAsset {
   const rawRecord = sub as TaskSubmission & {
     type?: string;
@@ -606,7 +608,7 @@ export function resolveSubmissionAsset(
     .trim()
     .toUpperCase();
 
-  const fileHref = resolveSubmissionFileUrl(sub);
+  const fileHref = resolveSubmissionFileUrl(sub, fallbackStorageBase);
 
   const videoHref = resolveSubmissionUrl(
     sub.videoUrl ||
@@ -663,7 +665,8 @@ export function resolveSubmissionAsset(
 
 export function getSubmissionMedia(
   sub: TaskSubmission,
-  assetProfile?: ServiceAssetProfile
+  assetProfile?: ServiceAssetProfile,
+  fallbackStorageBase?: string | null
 ): ResolvedSubmissionAsset {
-  return resolveSubmissionAsset(sub, assetProfile);
+  return resolveSubmissionAsset(sub, assetProfile, fallbackStorageBase);
 }
