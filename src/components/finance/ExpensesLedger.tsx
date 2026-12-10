@@ -28,6 +28,7 @@ interface ExpensesLedgerProps {
   onDownloadVoucher: (exp: ExpenseRecord) => void;
   onMarkPaid: (exp: ExpenseRecord) => void;
   updatingId?: string | number | null;
+  isPeriodClosed?: boolean;
 }
 
 export default function ExpensesLedger({
@@ -41,6 +42,7 @@ export default function ExpensesLedger({
   onDownloadVoucher,
   onMarkPaid,
   updatingId = null,
+  isPeriodClosed = false,
 }: ExpensesLedgerProps) {
   return (
     <div className="bg-bg-surface rounded-2xl border border-border-subtle shadow-sm overflow-hidden transition-colors">
@@ -81,7 +83,7 @@ export default function ExpensesLedger({
                         ? "No expense entries match your active filters."
                         : "Log operational costs, equipment rentals, or software bills in ETB."}
                     </p>
-                    {!hasActiveFilters && (
+                    {!hasActiveFilters && !isPeriodClosed && (
                       <button
                         type="button"
                         onClick={onCreateNew}
@@ -99,7 +101,8 @@ export default function ExpensesLedger({
                 const receiptHref = sanitizeHttpUrl(exp.receiptUrl);
                 const statusUpper = safeString(exp.status).toUpperCase();
                 const canMarkPaid =
-                  statusUpper === "PENDING" || statusUpper === "UNPAID";
+                  !isPeriodClosed &&
+                  (statusUpper === "PENDING" || statusUpper === "UNPAID");
                 const isUpdating =
                   updatingId !== null && String(updatingId) === String(exp.id);
 
@@ -187,24 +190,28 @@ export default function ExpensesLedger({
                         >
                           <Receipt className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onEdit(exp)}
-                          title="Edit Expense"
-                          className="min-h-[36px] min-w-[36px] rounded-lg text-gray-400 hover:text-text-primary hover:bg-border-subtle inline-flex items-center justify-center cursor-pointer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onDelete({ kind: "expense", record: exp })
-                          }
-                          title="Delete Expense"
-                          className="min-h-[36px] min-w-[36px] rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-500/10 inline-flex items-center justify-center cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {!isPeriodClosed && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onEdit(exp)}
+                              title="Edit Expense"
+                              className="min-h-[36px] min-w-[36px] rounded-lg text-gray-400 hover:text-text-primary hover:bg-border-subtle inline-flex items-center justify-center cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onDelete({ kind: "expense", record: exp })
+                              }
+                              title="Delete Expense"
+                              className="min-h-[36px] min-w-[36px] rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-500/10 inline-flex items-center justify-center cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -226,7 +233,7 @@ export default function ExpensesLedger({
             <p className="font-semibold text-text-primary">
               No expense records found
             </p>
-            {!hasActiveFilters && (
+            {!hasActiveFilters && !isPeriodClosed && (
               <button
                 type="button"
                 onClick={onCreateNew}
@@ -241,7 +248,8 @@ export default function ExpensesLedger({
           expenses.map((exp) => {
             const statusUpper = safeString(exp.status).toUpperCase();
             const canMarkPaid =
-              statusUpper === "PENDING" || statusUpper === "UNPAID";
+              !isPeriodClosed &&
+              (statusUpper === "PENDING" || statusUpper === "UNPAID");
 
             return (
               <div
@@ -296,22 +304,26 @@ export default function ExpensesLedger({
                     >
                       Voucher PDF
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onEdit(exp)}
-                      className="min-h-[36px] px-2 text-text-primary font-semibold cursor-pointer"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onDelete({ kind: "expense", record: exp })
-                      }
-                      className="min-h-[36px] px-2 text-red-500 font-semibold cursor-pointer"
-                    >
-                      Delete
-                    </button>
+                    {!isPeriodClosed && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onEdit(exp)}
+                          className="min-h-[36px] px-2 text-text-primary font-semibold cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDelete({ kind: "expense", record: exp })
+                          }
+                          className="min-h-[36px] px-2 text-red-500 font-semibold cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               </div>

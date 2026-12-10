@@ -167,10 +167,19 @@ export default function CashflowAnalytics({
 
           <div className="flex items-center justify-between p-3 rounded-xl bg-bg-app border border-border-subtle">
             <span className="text-gray-500 dark:text-gray-400 font-medium">
-              Approved Payroll ({kpis.payrollCount} tasks)
+              Paid Payroll ({kpis.isMonthClosed ? `${kpis.payrollCount} tasks` : "Settled"})
             </span>
-            <span className="font-mono font-bold text-red-500">
-              {formatETB(kpis.payrollEtb)}
+            <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+              {formatETB(kpis.paidPayrollEtb)}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between p-3 rounded-xl bg-bg-app border border-border-subtle">
+            <span className="text-gray-500 dark:text-gray-400 font-medium">
+              Pending Payroll Obligation ({!kpis.isMonthClosed ? `${kpis.payrollCount} tasks` : "0 tasks"})
+            </span>
+            <span className="font-mono font-bold text-amber-500">
+              {formatETB(kpis.pendingPayrollEtb)}
             </span>
           </div>
 

@@ -14,6 +14,9 @@ import {
   Loader2,
   Users,
   Layers,
+  ArrowRight,
+  CheckCircle2,
+  Calendar,
 } from "lucide-react";
 import {
   Company,
@@ -51,6 +54,13 @@ import {
   HydratedPayrollStaffGroup,
   hydratePayrollData,
 } from "@/utils/payrollHydration";
+import {
+  doesDateMatchPeriod,
+  findClosedCycleForPeriod,
+  formatPeriodLabel,
+  getNextMonthPeriod,
+  sumAmounts,
+} from "@/utils/financeMath";
 
 function getDefaultPeriodLabel(): string {
   const today = new Date();
@@ -80,15 +90,23 @@ export default function PayrollPage() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const now = new Date();
+  const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
+  const [selectedMonth, setSelectedMonth] = useState<number>(
+    now.getMonth() + 1
+  );
+
   // Tab: Current Cycle vs Closed Cycles History
   const [activeTab, setActiveTab] = useState<"CURRENT" | "HISTORY">("CURRENT");
 
-  // Close Cycle Modal
+  // Close Cycle / Mark Paid Modal
   const [isCloseModalOpen, setIsCloseModalOpen] = useState(false);
   const [isClosingCycle, setIsClosingCycle] = useState(false);
   const [closePeriodLabel, setClosePeriodLabel] = useState(() =>
-    getDefaultPeriodLabel()
+    formatPeriodLabel(now.getFullYear(), now.getMonth() + 1)
   );
+  const [markPaidTarget, setMarkPaidTarget] =
+    useState<HydratedPayrollStaffGroup | null>(null);
 
   // Archived cycle inspection drawer (GET /payroll/{id})
   const [selectedCycle, setSelectedCycle] = useState<PayrollCycle | null>(null);
@@ -264,11 +282,109 @@ export default function PayrollPage() {
     [selectedCycle, lookups]
   );
 
-  const staffGroups = hydratedPayroll.byStaff;
-  const clientGroups = hydratedPayroll.byClient;
-  const itemizedTasks = hydratedPayroll.tasks;
-  const totalEtb = hydratedPayroll.totalEtb;
-  const approvedCount = hydratedPayroll.approvedCount;
+  const activeClosedCycle = useMemo(() => {
+    const match = findClosedCycleForPeriod(
+      payrollHistory,
+      selectedYear,
+      selectedMonth
+    );
+    return match ? hydrateArchivedCycle(match, lookups) : null;
+  }, [payrollHistory, selectedYear, selectedMonth, lookups]);
+
+  const isPeriodClosed = Boolean(activeClosedCycle);
+
+  const currentNow = new Date();
+  const isCurrentCalendarMonth =
+    selectedYear === currentNow.getFullYear() &&
+    selectedMonth === currentNow.getMonth() + 1;
+
+  const periodOpenTasks = useMemo(() => {
+    if (isPeriodClosed) return [];
+    const filtered = hydratedPayroll.tasks.filter((t) =>
+      t.approvedAt
+        ? doesDateMatchPeriod(t.approvedAt, selectedYear, selectedMonth)
+        : isCurrentCalendarMonth
+    );
+    return filtered;
+  }, [
+    isPeriodClosed,
+    hydratedPayroll.tasks,
+    selectedYear,
+    selectedMonth,
+    isCurrentCalendarMonth,
+  ]);
+
+  const staffGroups = useMemo<HydratedPayrollStaffGroup[]>(() => {
+    if (!activeClosedCycle && isCurrentCalendarMonth && periodOpenTasks.length === hydratedPayroll.tasks.length) {
+      return hydratedPayroll.byStaff;
+    }
+    const sourceTasks = activeClosedCycle
+      ? activeClosedCycle.tasks
+      : periodOpenTasks;
+    const map = new Map<string, HydratedPayrollStaffGroup>();
+    sourceTasks.forEach((t) => {
+      const key = t.staffId || t.staffName || "unassigned";
+      const existing = map.get(key) || {
+        staffId: t.staffId || "",
+        staffName: t.staffName || "Unassigned",
+        staffEmail: t.staffEmail || "",
+        totalUsd: 0,
+        totalEtb: 0,
+        taskCount: 0,
+        tasks: [],
+      };
+      existing.tasks.push(t);
+      existing.taskCount = existing.tasks.length;
+      existing.totalEtb = sumAmounts(existing.tasks.map((x) => x.rateEtb));
+      existing.totalUsd = existing.totalEtb;
+      map.set(key, existing);
+    });
+    return Array.from(map.values());
+  }, [activeClosedCycle, isCurrentCalendarMonth, periodOpenTasks, hydratedPayroll]);
+
+  const clientGroups = useMemo<HydratedPayrollClientGroup[]>(() => {
+    if (!activeClosedCycle && isCurrentCalendarMonth && periodOpenTasks.length === hydratedPayroll.tasks.length) {
+      return hydratedPayroll.byClient;
+    }
+    const sourceTasks = activeClosedCycle
+      ? activeClosedCycle.tasks
+      : periodOpenTasks;
+    const map = new Map<string, HydratedPayrollClientGroup>();
+    sourceTasks.forEach((t) => {
+      const key = t.companyId || t.companyName || "unknown";
+      const existing = map.get(key) || {
+        companyId: t.companyId || "",
+        companyName: t.companyName || "Unknown Client",
+        totalUsd: 0,
+        totalEtb: 0,
+        taskCount: 0,
+        tasks: [],
+      };
+      existing.tasks.push(t);
+      existing.taskCount = existing.tasks.length;
+      existing.totalEtb = sumAmounts(existing.tasks.map((x) => x.rateEtb));
+      existing.totalUsd = existing.totalEtb;
+      map.set(key, existing);
+    });
+    return Array.from(map.values());
+  }, [activeClosedCycle, isCurrentCalendarMonth, periodOpenTasks, hydratedPayroll]);
+
+  const itemizedTasks = activeClosedCycle
+    ? activeClosedCycle.tasks
+    : periodOpenTasks;
+  const totalEtb = activeClosedCycle
+    ? activeClosedCycle.totalEtb
+    : sumAmounts(periodOpenTasks.map((t) => t.rateEtb));
+  const approvedCount = activeClosedCycle
+    ? activeClosedCycle.tasks.length
+    : periodOpenTasks.length;
+
+  const handleGoToNextMonth = () => {
+    const next = getNextMonthPeriod(selectedYear, selectedMonth);
+    setSelectedYear(next.year);
+    setSelectedMonth(next.month);
+    setClosePeriodLabel(formatPeriodLabel(next.year, next.month));
+  };
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -289,7 +405,69 @@ export default function PayrollPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isPeriodClosed ? (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B3B24] text-[#8CC63F] text-xs font-extrabold">
+              <Lock className="w-3.5 h-3.5" />
+              <span>Month Closed • PAID</span>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 text-xs font-bold">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Month Open</span>
+            </span>
+          )}
+
+          <div className="flex items-center gap-1.5">
+            <Calendar className="w-4 h-4 text-gray-400 hidden sm:block" />
+            <select
+              value={selectedMonth}
+              onChange={(e) => {
+                const m = Number(e.target.value);
+                setSelectedMonth(m);
+                setClosePeriodLabel(formatPeriodLabel(selectedYear, m));
+              }}
+              aria-label="Select Month"
+              className="h-11 px-3 rounded-xl border border-border-subtle bg-bg-app text-xs font-bold text-text-primary outline-none cursor-pointer"
+            >
+              {[
+                "January",
+                "February",
+                "March",
+                "April",
+                "May",
+                "June",
+                "July",
+                "August",
+                "September",
+                "October",
+                "November",
+                "December",
+              ].map((name, idx) => (
+                <option key={name} value={idx + 1}>
+                  {name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={selectedYear}
+              onChange={(e) => {
+                const y = Number(e.target.value);
+                setSelectedYear(y);
+                setClosePeriodLabel(formatPeriodLabel(y, selectedMonth));
+              }}
+              aria-label="Select Year"
+              className="h-11 px-3 rounded-xl border border-border-subtle bg-bg-app text-xs font-mono font-bold text-text-primary outline-none cursor-pointer"
+            >
+              {[selectedYear - 1, selectedYear, selectedYear + 1].map((yr) => (
+                <option key={yr} value={yr}>
+                  {yr}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <button
             type="button"
             onClick={handleRefresh}
@@ -303,14 +481,31 @@ export default function PayrollPage() {
             <span className="hidden sm:inline">Refresh</span>
           </button>
 
-          {totalEtb > 0 && (
+          {!isPeriodClosed && totalEtb > 0 && (
             <button
               type="button"
-              onClick={() => setIsCloseModalOpen(true)}
+              onClick={() => {
+                setMarkPaidTarget(null);
+                setClosePeriodLabel(
+                  formatPeriodLabel(selectedYear, selectedMonth)
+                );
+                setIsCloseModalOpen(true);
+              }}
               className="px-5 py-3 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary font-bold text-xs tracking-wide shadow-md transition-all flex items-center gap-2 cursor-pointer min-h-[44px]"
             >
               <Lock className="w-4 h-4" />
-              <span>Close &amp; Mark Paid</span>
+              <span>Close Month &amp; Mark Paid</span>
+            </button>
+          )}
+
+          {isPeriodClosed && (
+            <button
+              type="button"
+              onClick={handleGoToNextMonth}
+              className="px-4 py-3 rounded-xl bg-[#0B3B24] hover:bg-[#8CC63F] text-[#8CC63F] hover:text-[#0B3B24] font-extrabold text-xs transition-all flex items-center gap-2 cursor-pointer min-h-[44px]"
+            >
+              <span>Go to Next Month</span>
+              <ArrowRight className="w-4 h-4" />
             </button>
           )}
         </div>
@@ -506,6 +701,15 @@ export default function PayrollPage() {
                             {s.staffEmail || "—"}
                           </p>
                         </div>
+                        {isPeriodClosed ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#0B3B24] text-[#8CC63F] shrink-0">
+                            PAID
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 shrink-0">
+                            PENDING
+                          </span>
+                        )}
                       </div>
 
                       <div className="pt-2 border-t border-border-subtle/50 flex items-center justify-between gap-2">
@@ -516,20 +720,45 @@ export default function PayrollPage() {
                           <span className="text-xs font-bold text-text-primary">
                             {safeNumber(s.taskCount)} Approved
                           </span>
+                          {isPeriodClosed && activeClosedCycle?.paidOn && (
+                            <span className="block text-[10px] text-gray-400 font-mono">
+                              Paid: {safeDate(activeClosedCycle.paidOn)}
+                            </span>
+                          )}
                         </div>
 
                         <div className="text-right">
                           <span className="text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400 block">
                             {formatEtb(s.totalEtb)}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedStaffGroup(s)}
-                            className="mt-1 inline-flex items-center gap-0.5 text-[11px] font-semibold text-brand-primary dark:text-brand-accent hover:underline cursor-pointer"
-                          >
-                            <span>Details</span>
-                            <ChevronRight className="w-3 h-3" />
-                          </button>
+                          <div className="mt-1 flex items-center justify-end gap-2">
+                            {!isPeriodClosed && s.totalEtb > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMarkPaidTarget(s);
+                                  setClosePeriodLabel(
+                                    formatPeriodLabel(
+                                      selectedYear,
+                                      selectedMonth
+                                    )
+                                  );
+                                  setIsCloseModalOpen(true);
+                                }}
+                                className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                              >
+                                Mark Paid
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setSelectedStaffGroup(s)}
+                              className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-brand-primary dark:text-brand-accent hover:underline cursor-pointer"
+                            >
+                              <span>Details</span>
+                              <ChevronRight className="w-3 h-3" />
+                            </button>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -1095,17 +1324,34 @@ export default function PayrollPage() {
         usersMap={usersMap}
       />
 
-      {/* Close Cycle Confirmation Modal */}
+      {/* Close Cycle / Mark Paid Confirmation Modal */}
       <ConfirmationModal
         isOpen={isCloseModalOpen}
-        onClose={() => setIsCloseModalOpen(false)}
+        onClose={() => {
+          setIsCloseModalOpen(false);
+          setMarkPaidTarget(null);
+        }}
         onConfirm={handleCloseCycle}
-        title="Close & Mark Payroll Cycle Paid"
-        message={`Are you ready to mark cycle "${closePeriodLabel}" paid for ${formatEtb(
-          totalEtb
-        )}? This locks all ${approvedCount} approved deliverables and resets the active payout to 0 ETB.`}
+        title={
+          markPaidTarget
+            ? `Mark ${markPaidTarget.staffName} Paid & Close Period`
+            : "Close & Mark Payroll Cycle Paid"
+        }
+        message={
+          markPaidTarget
+            ? `Creator: ${markPaidTarget.staffName} • Period: ${closePeriodLabel} • Approved Tasks: ${safeNumber(
+                markPaidTarget.taskCount
+              )} • Creator Payout: ${formatEtb(
+                markPaidTarget.totalEtb
+              )}. Confirming settles the active "${closePeriodLabel}" cycle (${formatEtb(
+                totalEtb
+              )} across ${approvedCount} deliverables) via POST /payroll/close and resets active payouts to 0.00 ETB.`
+            : `Are you ready to mark cycle "${closePeriodLabel}" paid for ${formatEtb(
+                totalEtb
+              )}? This locks all ${approvedCount} approved deliverables and resets the active payout to 0.00 ETB.`
+        }
         warningNote="Closed cycles are permanently archived and cannot be reopened."
-        confirmText="Confirm & Archive Cycle"
+        confirmText="Confirm & Mark Paid"
         confirmVariant="warning"
         isLoading={isClosingCycle}
       />

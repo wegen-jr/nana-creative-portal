@@ -122,19 +122,105 @@ export function normalizeBreakdownEntries(
   return [];
 }
 
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+export function formatPeriodLabel(year: number, month: number): string {
+  const safeMonth = Math.min(12, Math.max(1, month));
+  return `${MONTH_NAMES[safeMonth - 1]} ${year}`;
+}
+
+export function getNextMonthPeriod(
+  year: number,
+  month: number
+): { year: number; month: number } {
+  if (month >= 12) {
+    return { year: year + 1, month: 1 };
+  }
+  return { year, month: month + 1 };
+}
+
+export function doesDateMatchPeriod(
+  rawDate: unknown,
+  year: number,
+  month: number
+): boolean {
+  if (typeof rawDate !== "string" || !rawDate.trim()) return false;
+  const parsed = new Date(rawDate);
+  if (Number.isNaN(parsed.getTime())) return false;
+  return parsed.getUTCFullYear() === year && parsed.getUTCMonth() + 1 === month;
+}
+
+export function findClosedCycleForPeriod<
+  T extends {
+    periodLabel?: string;
+    paidOn?: string;
+    closedAt?: string;
+    createdAt?: string;
+  }
+>(cycles: T[], year: number, month: number): T | null {
+  const monthName = MONTH_NAMES[Math.min(12, Math.max(1, month)) - 1].toLowerCase();
+  const shortMonth = monthName.slice(0, 3);
+  const yearStr = String(year);
+
+  for (const cycle of cycles) {
+    const label = safeString(cycle.periodLabel).toLowerCase();
+    if (
+      label.includes(yearStr) &&
+      (label.includes(monthName) || label.includes(shortMonth))
+    ) {
+      return cycle;
+    }
+    if (
+      doesDateMatchPeriod(cycle.paidOn, year, month) ||
+      doesDateMatchPeriod(cycle.closedAt, year, month) ||
+      doesDateMatchPeriod(cycle.createdAt, year, month)
+    ) {
+      return cycle;
+    }
+  }
+  return null;
+}
+
 /**
  * Computes period KPIs using backend Profit & Loss as the single source of truth
  * when available, integer-cent math, strict separation of realized vs. pending revenue,
- * and zero double-counting of approved payroll.
+ * paid vs. pending payroll, and zero double-counting of approved payroll.
  */
 export function computeFinanceKpis(params: {
   revenues: RevenueRecord[];
   expenses: ExpenseRecord[];
   profitLoss: ProfitLossReport | null;
-  payrollEtb: number;
+  paidPayrollEtb: number;
+  pendingPayrollEtb: number;
   payrollCount: number;
+  isMonthClosed?: boolean;
+  closedCycleLabel?: string;
+  closedPaidOn?: string;
 }): FinanceKpis {
-  const { revenues, expenses, profitLoss, payrollEtb, payrollCount } = params;
+  const {
+    revenues,
+    expenses,
+    profitLoss,
+    paidPayrollEtb,
+    pendingPayrollEtb,
+    payrollCount,
+    isMonthClosed = false,
+    closedCycleLabel,
+    closedPaidOn,
+  } = params;
 
   const activeRevenues = revenues.filter(
     (r) => safeString(r.status).toUpperCase() !== "CANCELLED"
@@ -153,7 +239,12 @@ export function computeFinanceKpis(params: {
     activeRevenues
       .filter((r) => {
         const st = safeString(r.status).toUpperCase();
-        return st === "PENDING" || st === "UNPAID" || st === "PARTIAL" || st === "OVERDUE";
+        return (
+          st === "PENDING" ||
+          st === "UNPAID" ||
+          st === "PARTIAL" ||
+          st === "OVERDUE"
+        );
       })
       .map((r) => r.amount)
   );
@@ -207,6 +298,10 @@ export function computeFinanceKpis(params: {
       )
     : expSumAll;
 
+  const safePaidPayrollEtb = fromCents(toCents(paidPayrollEtb));
+  const safePendingPayrollEtb = fromCents(toCents(pendingPayrollEtb));
+  const payrollEtb = addAmounts(safePaidPayrollEtb, safePendingPayrollEtb);
+
   // Check whether the backend P&L already includes payroll so we never double-count
   const backendPayrollField = pickMonetaryAmount(
     profitLoss?.payrollExpenses,
@@ -217,22 +312,29 @@ export function computeFinanceKpis(params: {
     profitLoss?.includesPayroll || backendPayrollField > 0
   );
 
-  const safePayrollEtb = fromCents(toCents(payrollEtb));
-
   const operationalExpensesEtb = payrollIncludedInBackendExpenses
-    ? Math.max(0, subtractAmounts(rawBackendExpensesEtb, backendPayrollField || safePayrollEtb))
+    ? Math.max(
+        0,
+        subtractAmounts(
+          rawBackendExpensesEtb,
+          backendPayrollField || payrollEtb
+        )
+      )
     : rawBackendExpensesEtb;
 
   const totalOutflowEtb = payrollIncludedInBackendExpenses
     ? rawBackendExpensesEtb
-    : addAmounts(operationalExpensesEtb, safePayrollEtb);
+    : addAmounts(operationalExpensesEtb, payrollEtb);
 
-  const netOperatingBalanceEtb = subtractAmounts(totalRevenueEtb, totalOutflowEtb);
+  const netOperatingBalanceEtb = subtractAmounts(
+    totalRevenueEtb,
+    totalOutflowEtb
+  );
 
-  // Realized Cashflow = cash actually RECEIVED minus PAID operating expenses & approved payroll
+  // Realized Cashflow = cash actually RECEIVED minus PAID operating expenses & PAID payroll
   const realizedCashflowEtb = subtractAmounts(
     settledRevenueEtb,
-    addAmounts(paidExpensesEtb, safePayrollEtb)
+    addAmounts(paidExpensesEtb, safePaidPayrollEtb)
   );
 
   return {
@@ -242,9 +344,14 @@ export function computeFinanceKpis(params: {
     operationalExpensesEtb,
     paidExpensesEtb,
     pendingPayablesEtb,
-    payrollEtb: safePayrollEtb,
+    payrollEtb,
+    paidPayrollEtb: safePaidPayrollEtb,
+    pendingPayrollEtb: safePendingPayrollEtb,
     payrollCount,
     payrollIncludedInBackendExpenses,
+    isMonthClosed,
+    closedCycleLabel,
+    closedPaidOn,
     totalOutflowEtb,
     netOperatingBalanceEtb,
     realizedCashflowEtb,

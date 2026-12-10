@@ -3,8 +3,11 @@
 import { useMemo, useState } from "react";
 import {
   AlertCircle,
+  ArrowRight,
+  CheckCircle2,
   FileDown,
   Landmark,
+  Lock,
   Plus,
   RefreshCw,
   Search,
@@ -69,14 +72,18 @@ export default function AdminFinancePage() {
     monthlyExpTotal,
     loading,
     isRefreshing,
+    isClosingMonth,
     loadError,
     resolveRevenueCompany,
     refreshAll,
+    goToNextMonth,
+    closeSelectedMonth,
   } = useFinanceData();
 
   const [activeTab, setActiveTab] = useState<FinanceTab>("revenue");
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | number | null>(null);
+  const [isCloseMonthModalOpen, setIsCloseMonthModalOpen] = useState(false);
 
   // Filters
   const [searchTerm, setSearchTerm] = useState("");
@@ -369,11 +376,12 @@ export default function AdminFinancePage() {
 
           <button
             type="button"
+            disabled={kpis.isMonthClosed}
             onClick={() => {
               setExpenseToEdit(null);
               setIsExpenseModalOpen(true);
             }}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl border border-border-subtle bg-bg-app hover:border-red-500/50 text-text-primary text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer"
+            className="min-h-[44px] px-4 py-2.5 rounded-xl border border-border-subtle bg-bg-app hover:border-red-500/50 text-text-primary text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Plus className="w-4 h-4 text-red-500" />
             <span>Record Expense</span>
@@ -381,11 +389,12 @@ export default function AdminFinancePage() {
 
           <button
             type="button"
+            disabled={kpis.isMonthClosed}
             onClick={() => {
               setRevenueToEdit(null);
               setIsRevenueModalOpen(true);
             }}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0B3B24] hover:bg-[#8CC63F] text-[#8CC63F] hover:text-[#0B3B24] text-xs font-extrabold flex items-center gap-2 transition-colors shadow-sm cursor-pointer"
+            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0B3B24] hover:bg-[#8CC63F] text-[#8CC63F] hover:text-[#0B3B24] text-xs font-extrabold flex items-center gap-2 transition-colors shadow-sm cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Plus className="w-4 h-4" />
             <span>Record Revenue</span>
@@ -437,6 +446,18 @@ export default function AdminFinancePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {kpis.isMonthClosed ? (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B3B24] text-[#8CC63F] text-xs font-extrabold">
+              <Lock className="w-3.5 h-3.5" />
+              <span>Month Closed</span>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-xs font-bold">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Month Open</span>
+            </span>
+          )}
+
           <select
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(Number(e.target.value))}
@@ -468,6 +489,26 @@ export default function AdminFinancePage() {
                 </option>
               ))}
           </select>
+
+          {!kpis.isMonthClosed ? (
+            <button
+              type="button"
+              onClick={() => setIsCloseMonthModalOpen(true)}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500 text-amber-600 dark:text-amber-400 hover:text-white border border-amber-500/25 text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Close Month</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={goToNextMonth}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0B3B24] hover:bg-[#8CC63F] text-[#8CC63F] hover:text-[#0B3B24] text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <span>Go to Next Month</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -580,6 +621,7 @@ export default function AdminFinancePage() {
           onDownloadReceipt={(rev) => void handleDownloadReceipt(rev)}
           onMarkReceived={(rev) => void handleMarkRevenueReceived(rev)}
           updatingId={updatingId}
+          isPeriodClosed={kpis.isMonthClosed}
         />
       )}
 
@@ -601,6 +643,7 @@ export default function AdminFinancePage() {
           onDownloadVoucher={(exp) => void handleDownloadVoucher(exp)}
           onMarkPaid={(exp) => void handleMarkExpensePaid(exp)}
           updatingId={updatingId}
+          isPeriodClosed={kpis.isMonthClosed}
         />
       )}
 
@@ -645,6 +688,7 @@ export default function AdminFinancePage() {
         onDownloadDocument={handleDownloadFromDrawer}
         onMarkSettled={handleMarkSettledFromDrawer}
         isUpdatingStatus={updatingId !== null}
+        isPeriodClosed={kpis.isMonthClosed}
       />
 
       <ConfirmationModal
@@ -662,6 +706,33 @@ export default function AdminFinancePage() {
         )}" (${deleteSubtitle || ""})?`}
         warningNote="This will immediately recalculate your live ETB Profit & Loss totals."
         confirmText="Delete Record"
+      />
+
+      <ConfirmationModal
+        isOpen={isCloseMonthModalOpen}
+        onClose={() => setIsCloseMonthModalOpen(false)}
+        onConfirm={async () => {
+          const ok = await closeSelectedMonth();
+          if (ok) setIsCloseMonthModalOpen(false);
+        }}
+        isLoading={isClosingMonth}
+        confirmVariant="warning"
+        title={`Close ${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}?`}
+        message={`Target Period: ${MONTH_NAMES[selectedMonth - 1]} ${selectedYear} • Total Revenue: ${formatETB(
+          kpis.totalRevenueEtb
+        )} • Operating Expenses: ${formatETB(
+          kpis.operationalExpensesEtb
+        )} • Payroll Obligation: ${formatETB(
+          kpis.payrollEtb
+        )} • Net Operating Balance: ${formatETB(kpis.netOperatingBalanceEtb)}`}
+        warningNote={
+          kpis.pendingPayrollEtb > 0
+            ? `${kpis.payrollCount} approved deliverable(s) totaling ${formatETB(
+                kpis.pendingPayrollEtb
+              )} are currently UNPAID. Closing this month will mark them PAID via POST /payroll/close, archive the cycle, and reset active payouts to 0.00 ETB.`
+            : "All approved payroll tasks for this period are settled. Closing will archive the cycle."
+        }
+        confirmText="Close Month & Mark Payroll Paid"
       />
     </div>
   );

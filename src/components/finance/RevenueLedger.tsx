@@ -33,6 +33,7 @@ interface RevenueLedgerProps {
   onDownloadReceipt: (rev: RevenueRecord) => void;
   onMarkReceived: (rev: RevenueRecord) => void;
   updatingId?: string | number | null;
+  isPeriodClosed?: boolean;
 }
 
 export default function RevenueLedger({
@@ -47,6 +48,7 @@ export default function RevenueLedger({
   onDownloadReceipt,
   onMarkReceived,
   updatingId = null,
+  isPeriodClosed = false,
 }: RevenueLedgerProps) {
   return (
     <div className="bg-bg-surface rounded-2xl border border-border-subtle shadow-sm overflow-hidden transition-colors">
@@ -87,7 +89,7 @@ export default function RevenueLedger({
                         ? "No revenue entries match your active filters."
                         : "Record client retainers, production invoices, or project payments in ETB."}
                     </p>
-                    {!hasActiveFilters && (
+                    {!hasActiveFilters && !isPeriodClosed && (
                       <button
                         type="button"
                         onClick={onCreateNew}
@@ -106,7 +108,8 @@ export default function RevenueLedger({
                 const receiptHref = sanitizeHttpUrl(rev.receiptUrl);
                 const statusUpper = safeString(rev.status).toUpperCase();
                 const canMarkReceived =
-                  statusUpper === "PENDING" || statusUpper === "UNPAID";
+                  !isPeriodClosed &&
+                  (statusUpper === "PENDING" || statusUpper === "UNPAID");
                 const isUpdating =
                   updatingId !== null && String(updatingId) === String(rev.id);
 
@@ -196,28 +199,32 @@ export default function RevenueLedger({
                         >
                           <Receipt className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onEdit(rev)}
-                          title="Edit Revenue"
-                          className="min-h-[36px] min-w-[36px] rounded-lg text-gray-400 hover:text-text-primary hover:bg-border-subtle inline-flex items-center justify-center cursor-pointer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onDelete({
-                              kind: "revenue",
-                              record: rev,
-                              clientName,
-                            })
-                          }
-                          title="Delete Revenue"
-                          className="min-h-[36px] min-w-[36px] rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-500/10 inline-flex items-center justify-center cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {!isPeriodClosed && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onEdit(rev)}
+                              title="Edit Revenue"
+                              className="min-h-[36px] min-w-[36px] rounded-lg text-gray-400 hover:text-text-primary hover:bg-border-subtle inline-flex items-center justify-center cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onDelete({
+                                  kind: "revenue",
+                                  record: rev,
+                                  clientName,
+                                })
+                              }
+                              title="Delete Revenue"
+                              className="min-h-[36px] min-w-[36px] rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-500/10 inline-flex items-center justify-center cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -239,7 +246,7 @@ export default function RevenueLedger({
             <p className="font-semibold text-text-primary">
               No revenue records found
             </p>
-            {!hasActiveFilters && (
+            {!hasActiveFilters && !isPeriodClosed && (
               <button
                 type="button"
                 onClick={onCreateNew}
@@ -255,7 +262,8 @@ export default function RevenueLedger({
             const { name: clientName } = resolveRevenueCompany(rev);
             const statusUpper = safeString(rev.status).toUpperCase();
             const canMarkReceived =
-              statusUpper === "PENDING" || statusUpper === "UNPAID";
+              !isPeriodClosed &&
+              (statusUpper === "PENDING" || statusUpper === "UNPAID");
 
             return (
               <div
@@ -311,26 +319,30 @@ export default function RevenueLedger({
                     >
                       Receipt PDF
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onEdit(rev)}
-                      className="min-h-[36px] px-2 text-text-primary font-semibold cursor-pointer"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onDelete({
-                          kind: "revenue",
-                          record: rev,
-                          clientName,
-                        })
-                      }
-                      className="min-h-[36px] px-2 text-red-500 font-semibold cursor-pointer"
-                    >
-                      Delete
-                    </button>
+                    {!isPeriodClosed && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onEdit(rev)}
+                          className="min-h-[36px] px-2 text-text-primary font-semibold cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDelete({
+                              kind: "revenue",
+                              record: rev,
+                              clientName,
+                            })
+                          }
+                          className="min-h-[36px] px-2 text-red-500 font-semibold cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               </div>

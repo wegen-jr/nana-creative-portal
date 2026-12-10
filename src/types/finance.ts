@@ -157,8 +157,13 @@ export interface FinanceKpis {
   paidExpensesEtb: number;
   pendingPayablesEtb: number;
   payrollEtb: number;
+  paidPayrollEtb: number;
+  pendingPayrollEtb: number;
   payrollCount: number;
   payrollIncludedInBackendExpenses: boolean;
+  isMonthClosed: boolean;
+  closedCycleLabel?: string;
+  closedPaidOn?: string;
   totalOutflowEtb: number;
   netOperatingBalanceEtb: number;
   realizedCashflowEtb: number;

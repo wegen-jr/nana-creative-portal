@@ -84,8 +84,10 @@ export default function FinanceKpiCards({
           )}
         </div>
         <p className="text-[11px] text-gray-400 mt-1">
-          Ops: {formatETB(kpis.operationalExpensesEtb)} + Payroll:{" "}
-          {formatETB(kpis.payrollEtb)}
+          Ops: {formatETB(kpis.operationalExpensesEtb)} •{" "}
+          {kpis.paidPayrollEtb > 0
+            ? `Paid Payroll: ${formatETB(kpis.paidPayrollEtb)}`
+            : `Pending Payroll: ${formatETB(kpis.pendingPayrollEtb)}`}
         </p>
       </div>
 

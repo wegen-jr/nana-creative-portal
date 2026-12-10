@@ -20,9 +20,32 @@ import AnimatedCounter from "@/components/dashboard/AnimatedCounter";
 import SlidingDrawer from "@/components/common/SlidingDrawer";
 import { formatEtb, safeDate, safeString } from "@/utils/apiHelpers";
 import { HydratedPayrollClientGroup } from "@/utils/payrollHydration";
+import {
+  doesDateMatchPeriod,
+  formatETB,
+  formatPeriodLabel,
+  sumAmounts,
+} from "@/utils/financeMath";
+
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
 
 export default function MyEarningsPage() {
   const {
+    tasks,
+    companiesMap,
     hydratedPayroll,
     loading,
     isRefreshing,
@@ -31,14 +54,82 @@ export default function MyEarningsPage() {
     openDetailsDrawer,
   } = useWorkspace();
 
+  const now = new Date();
+  const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
+  const [selectedMonth, setSelectedMonth] = useState<number>(
+    now.getMonth() + 1
+  );
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedClientGroup, setSelectedClientGroup] =
     useState<HydratedPayrollClientGroup | null>(null);
 
-  const totalEtb = hydratedPayroll.totalEtb;
-  const approvedTasks = hydratedPayroll.tasks;
-  const byClient = hydratedPayroll.byClient;
-  const approvedCount = hydratedPayroll.approvedCount || approvedTasks.length;
+  const isCurrentCalendarMonth =
+    selectedYear === now.getFullYear() && selectedMonth === now.getMonth() + 1;
+
+  // Open-cycle payable tasks strictly isolated to selected (year, month)
+  const approvedTasks = useMemo(() => {
+    return hydratedPayroll.tasks.filter((t) =>
+      t.approvedAt
+        ? doesDateMatchPeriod(t.approvedAt, selectedYear, selectedMonth)
+        : isCurrentCalendarMonth
+    );
+  }, [
+    hydratedPayroll.tasks,
+    selectedYear,
+    selectedMonth,
+    isCurrentCalendarMonth,
+  ]);
+
+  const openTaskIds = useMemo(
+    () => new Set(hydratedPayroll.tasks.map((t) => t.taskId)),
+    [hydratedPayroll.tasks]
+  );
+
+  // Settled / Paid historical approved tasks for the selected (year, month)
+  const paidHistoryTasks = useMemo(() => {
+    return tasks.filter((t) => {
+      if (safeString(t.status).toUpperCase() !== "APPROVED") return false;
+      if (openTaskIds.has(t.id)) return false;
+      const refDate = t.approvedAt || t.updatedAt || t.createdAt;
+      return doesDateMatchPeriod(refDate, selectedYear, selectedMonth);
+    });
+  }, [tasks, openTaskIds, selectedYear, selectedMonth]);
+
+  const paidHistoryTotalEtb = useMemo(
+    () =>
+      sumAmounts(
+        paidHistoryTasks.map((t) => t.rateLockedEtb ?? t.rateLockedUsd ?? 0)
+      ),
+    [paidHistoryTasks]
+  );
+
+  const totalEtb = useMemo(
+    () => sumAmounts(approvedTasks.map((t) => t.rateEtb)),
+    [approvedTasks]
+  );
+
+  const byClient = useMemo(() => {
+    const map = new Map<string, HydratedPayrollClientGroup>();
+    approvedTasks.forEach((t) => {
+      const key = t.companyId || t.companyName || "unknown";
+      const existing = map.get(key) || {
+        companyId: t.companyId || "",
+        companyName: t.companyName || "Unknown Client",
+        totalUsd: 0,
+        totalEtb: 0,
+        taskCount: 0,
+        tasks: [],
+      };
+      existing.tasks.push(t);
+      existing.taskCount = existing.tasks.length;
+      existing.totalEtb = sumAmounts(existing.tasks.map((x) => x.rateEtb));
+      existing.totalUsd = existing.totalEtb;
+      map.set(key, existing);
+    });
+    return Array.from(map.values());
+  }, [approvedTasks]);
+
+  const approvedCount = approvedTasks.length;
 
   const filteredTasks = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -62,26 +153,23 @@ export default function MyEarningsPage() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-bg-surface rounded-2xl border border-border-subtle p-6 sm:p-8 shadow-sm transition-colors">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-bg-surface rounded-2xl border border-border-subtle p-6 sm:p-8 shadow-sm transition-colors">
         <div>
           <div className="flex flex-wrap items-center gap-2 mb-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-brand-accent animate-pulse" />
             <span className="text-xs font-bold text-brand-primary dark:text-brand-accent uppercase tracking-wider">
               Compensation &amp; ETB Payout Ledger
             </span>
-            {hydratedPayroll.periodLabel && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 text-[10px] font-bold">
-                <Calendar className="w-3 h-3" />
-                {hydratedPayroll.periodLabel}
-              </span>
-            )}
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 text-[10px] font-bold">
+              <Calendar className="w-3 h-3" />
+              {formatPeriodLabel(selectedYear, selectedMonth)}
+            </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-text-primary tracking-tight">
             My Earnings
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-xl">
-            Track your approved deliverables and accrued Ethiopian Birr (ETB)
-            earnings locked into the active compensation cycle.
+            Track your active monthly payable balance (resetting to 0.00 ETB each new cycle) separately from settled PAID history.
           </p>
           {cleanCycleMessage && (
             <p className="text-[11px] font-semibold text-brand-primary dark:text-brand-accent mt-2 flex items-center gap-1.5">
@@ -91,19 +179,47 @@ export default function MyEarningsPage() {
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => void refreshWorkspace(true)}
-          disabled={isRefreshing}
-          className="min-h-[44px] px-4 py-2.5 rounded-xl border border-border-subtle text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-colors flex items-center gap-2 text-xs font-bold cursor-pointer disabled:opacity-50 self-start sm:self-auto"
-        >
-          <RefreshCw
-            className={`w-4 h-4 ${
-              isRefreshing ? "animate-spin text-brand-accent" : ""
-            }`}
-          />
-          <span>Refresh Earnings</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(Number(e.target.value))}
+            aria-label="Select Month"
+            className="h-11 px-3 rounded-xl border border-border-subtle bg-bg-app text-xs font-bold text-text-primary outline-none cursor-pointer"
+          >
+            {MONTH_NAMES.map((name, idx) => (
+              <option key={name} value={idx + 1}>
+                {name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedYear}
+            onChange={(e) => setSelectedYear(Number(e.target.value))}
+            aria-label="Select Year"
+            className="h-11 px-3 rounded-xl border border-border-subtle bg-bg-app text-xs font-mono font-bold text-text-primary outline-none cursor-pointer"
+          >
+            {[selectedYear - 1, selectedYear, selectedYear + 1].map((yr) => (
+              <option key={yr} value={yr}>
+                {yr}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => void refreshWorkspace(true)}
+            disabled={isRefreshing}
+            className="min-h-[44px] px-4 py-2.5 rounded-xl border border-border-subtle text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-colors flex items-center gap-2 text-xs font-bold cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw
+              className={`w-4 h-4 ${
+                isRefreshing ? "animate-spin text-brand-accent" : ""
+              }`}
+            />
+            <span>Refresh Earnings</span>
+          </button>
+        </div>
       </div>
 
       {/* Error Banner */}
@@ -129,7 +245,7 @@ export default function MyEarningsPage() {
           <div className="absolute -right-8 -top-8 w-36 h-36 bg-[#8CC63F]/15 rounded-full blur-2xl pointer-events-none" />
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-bold uppercase tracking-wider text-gray-300">
-              Accrued Payout (ETB)
+              Current Month Payable
             </span>
             <div className="w-9 h-9 rounded-xl bg-[#8CC63F]/20 text-[#8CC63F] flex items-center justify-center">
               <Wallet className="w-4 h-4" />
@@ -139,36 +255,33 @@ export default function MyEarningsPage() {
             {loading ? (
               <div className="h-9 w-36 bg-white/10 animate-pulse rounded" />
             ) : (
-              <AnimatedCounter
-                value={totalEtb}
-                decimals={Number.isInteger(totalEtb) ? 0 : 2}
-                suffix=" ETB"
-              />
+              formatETB(totalEtb)
             )}
           </div>
           <p className="text-[11px] text-gray-300 mt-1.5">
-            Direct ETB total locked in the active payroll cycle
+            {approvedCount} pending approved deliverable(s) in{" "}
+            {formatPeriodLabel(selectedYear, selectedMonth)}
           </p>
         </div>
 
         <div className="bg-bg-surface rounded-2xl border border-border-subtle p-6 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-              Approved Deliverables
+              Paid History ({formatPeriodLabel(selectedYear, selectedMonth)})
             </span>
             <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
               <CheckCircle2 className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-3xl font-extrabold text-text-primary tracking-tight">
+          <div className="text-3xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400 tracking-tight">
             {loading ? (
-              <div className="h-9 w-16 bg-border-subtle animate-pulse rounded" />
+              <div className="h-9 w-28 bg-border-subtle animate-pulse rounded" />
             ) : (
-              <AnimatedCounter value={approvedCount} />
+              formatETB(paidHistoryTotalEtb)
             )}
           </div>
           <p className="text-[11px] text-gray-400 mt-1.5">
-            Verified deliverables included in this cycle
+            {paidHistoryTasks.length} settled deliverable(s) marked PAID
           </p>
         </div>
 
@@ -189,10 +302,56 @@ export default function MyEarningsPage() {
             )}
           </div>
           <p className="text-[11px] text-gray-400 mt-1.5">
-            Client brands represented in your cycle earnings
+            Client brands represented in {formatPeriodLabel(selectedYear, selectedMonth)}
           </p>
         </div>
       </div>
+
+      {/* Settled / Paid History List */}
+      {paidHistoryTasks.length > 0 && (
+        <div className="bg-bg-surface rounded-2xl border border-border-subtle p-6 shadow-sm space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-extrabold text-text-primary tracking-tight">
+                Paid History ({formatPeriodLabel(selectedYear, selectedMonth)})
+              </h2>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                Settled deliverables from closed payroll cycles.
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#0B3B24] text-[#8CC63F]">
+              PAID
+            </span>
+          </div>
+          <div className="divide-y divide-border-subtle rounded-xl border border-border-subtle bg-bg-app overflow-hidden">
+            {paidHistoryTasks.map((t) => (
+              <div
+                key={t.id}
+                onClick={() => openDetailsDrawer({ task: t, taskId: t.id })}
+                className="p-3.5 flex items-center justify-between gap-3 text-xs cursor-pointer hover:bg-border-subtle/20"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold text-text-primary truncate">
+                    {safeString(t.title, "—")}
+                  </p>
+                  <p className="text-[11px] text-gray-400 truncate">
+                    {companiesMap[t.companyId]?.companyName || "Client"} •{" "}
+                    {safeDate(t.approvedAt || t.updatedAt)}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#0B3B24] text-[#8CC63F]">
+                    PAID
+                  </span>
+                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                    {formatETB(t.rateLockedEtb ?? t.rateLockedUsd ?? 0)}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Breakdown by Client Account */}
       {byClient.length > 0 && (

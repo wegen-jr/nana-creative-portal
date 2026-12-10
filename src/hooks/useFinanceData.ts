@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Company,
   CurrentPayrollCycleResponse,
+  PayrollCycle,
   ServiceDepartment,
   ServiceTier,
   Task,
@@ -30,12 +31,20 @@ import {
   safeString,
   settledValue,
 } from "@/utils/apiHelpers";
-import { hydratePayrollData } from "@/utils/payrollHydration";
+import {
+  hydrateArchivedCycle,
+  hydratePayrollData,
+} from "@/utils/payrollHydration";
 import {
   computeFinanceKpis,
+  doesDateMatchPeriod,
+  findClosedCycleForPeriod,
+  formatPeriodLabel,
   fromCents,
   getMonthDateRange,
+  getNextMonthPeriod,
   normalizeBreakdownEntries,
+  sumAmounts,
   toCents,
 } from "@/utils/financeMath";
 
@@ -59,12 +68,15 @@ export interface UseFinanceDataResult {
   monthlyExpTotal: number;
   loading: boolean;
   isRefreshing: boolean;
+  isClosingMonth: boolean;
   loadError: string | null;
   resolveRevenueCompany: (rev: RevenueRecord) => {
     name: string;
     company?: Company;
   };
   refreshAll: (showRefreshToast?: boolean) => Promise<void>;
+  goToNextMonth: () => void;
+  closeSelectedMonth: () => Promise<boolean>;
 }
 
 export function useFinanceData(): UseFinanceDataResult {
@@ -89,6 +101,7 @@ export function useFinanceData(): UseFinanceDataResult {
   const [payroll, setPayroll] = useState<CurrentPayrollCycleResponse | null>(
     null
   );
+  const [payrollHistory, setPayrollHistory] = useState<PayrollCycle[]>([]);
   const [profitLoss, setProfitLoss] = useState<ProfitLossReport | null>(null);
   const [monthlyRevSummary, setMonthlyRevSummary] =
     useState<MonthlyFinanceSummary | null>(null);
@@ -97,6 +110,7 @@ export function useFinanceData(): UseFinanceDataResult {
 
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isClosingMonth, setIsClosingMonth] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const refreshAll = useCallback(
@@ -119,6 +133,7 @@ export function useFinanceData(): UseFinanceDataResult {
         financeService.getMonthlyExpenseSummary(selectedYear, selectedMonth),
         companyService.getAllCompanies(),
         payrollService.getCurrentCycle(),
+        payrollService.getPayrollHistory(),
         taskService.getAllTasks(),
         serviceDepartmentService.getAllServices(true),
         userService.getAllUsers(),
@@ -153,9 +168,11 @@ export function useFinanceData(): UseFinanceDataResult {
       );
       setCompanies(settledValue(results[5], []));
       setPayroll(results[6].status === "fulfilled" ? results[6].value : null);
-      setTasks(settledValue(results[7], []));
+      const historyList = settledValue(results[7], []);
+      setPayrollHistory(Array.isArray(historyList) ? historyList : []);
+      setTasks(settledValue(results[8], []));
 
-      const fetchedServices = settledValue(results[8], []);
+      const fetchedServices = settledValue(results[9], []);
       const sMap: Record<string, ServiceDepartment> = {};
       const tMap: Record<string, ServiceTier> = {};
       if (Array.isArray(fetchedServices)) {
@@ -175,7 +192,7 @@ export function useFinanceData(): UseFinanceDataResult {
       setServicesMap(sMap);
       setTiersMap(tMap);
 
-      const fetchedUsers = settledValue(results[9], []);
+      const fetchedUsers = settledValue(results[10], []);
       const uMap: Record<string, UserResponseDto> = {};
       if (Array.isArray(fetchedUsers)) {
         fetchedUsers.forEach((u) => {
@@ -255,17 +272,104 @@ export function useFinanceData(): UseFinanceDataResult {
     [payroll, tasks, companiesMap, servicesMap, tiersMap, usersMap]
   );
 
-  const kpis = useMemo(
-    () =>
-      computeFinanceKpis({
-        revenues,
-        expenses,
-        profitLoss,
-        payrollEtb: hydratedPayroll.totalEtb,
-        payrollCount: hydratedPayroll.approvedCount,
-      }),
-    [revenues, expenses, profitLoss, hydratedPayroll]
-  );
+  const kpis = useMemo(() => {
+    const closedCycle = findClosedCycleForPeriod(
+      payrollHistory,
+      selectedYear,
+      selectedMonth
+    );
+    const hydratedClosed = closedCycle
+      ? hydrateArchivedCycle(closedCycle, {
+          tasks,
+          companiesMap,
+          servicesMap,
+          tiersMap,
+          usersMap,
+        })
+      : null;
+
+    const currentNow = new Date();
+    const isCurrentCalendarMonth =
+      selectedYear === currentNow.getFullYear() &&
+      selectedMonth === currentNow.getMonth() + 1;
+
+    const openTasksForPeriod = hydratedPayroll.tasks.filter((t) =>
+      t.approvedAt
+        ? doesDateMatchPeriod(t.approvedAt, selectedYear, selectedMonth)
+        : isCurrentCalendarMonth
+    );
+
+    const pendingPayrollEtb = closedCycle
+      ? 0
+      : openTasksForPeriod.length > 0
+      ? sumAmounts(openTasksForPeriod.map((t) => t.rateEtb))
+      : isCurrentCalendarMonth
+      ? hydratedPayroll.totalEtb
+      : 0;
+
+    const paidPayrollEtb = hydratedClosed ? hydratedClosed.totalEtb : 0;
+    const payrollCount = hydratedClosed
+      ? hydratedClosed.tasks.length
+      : openTasksForPeriod.length > 0
+      ? openTasksForPeriod.length
+      : isCurrentCalendarMonth
+      ? hydratedPayroll.approvedCount
+      : 0;
+
+    return computeFinanceKpis({
+      revenues,
+      expenses,
+      profitLoss,
+      paidPayrollEtb,
+      pendingPayrollEtb,
+      payrollCount,
+      isMonthClosed: Boolean(closedCycle),
+      closedCycleLabel: hydratedClosed?.periodLabel,
+      closedPaidOn: hydratedClosed?.paidOn,
+    });
+  }, [
+    revenues,
+    expenses,
+    profitLoss,
+    payrollHistory,
+    hydratedPayroll,
+    selectedYear,
+    selectedMonth,
+    tasks,
+    companiesMap,
+    servicesMap,
+    tiersMap,
+    usersMap,
+  ]);
+
+  const goToNextMonth = useCallback(() => {
+    const next = getNextMonthPeriod(selectedYear, selectedMonth);
+    setSelectedYear(next.year);
+    setSelectedMonth(next.month);
+  }, [selectedYear, selectedMonth, setSelectedYear, setSelectedMonth]);
+
+  const closeSelectedMonth = useCallback(async (): Promise<boolean> => {
+    if (isClosingMonth) return false;
+    setIsClosingMonth(true);
+    try {
+      const periodLabel = formatPeriodLabel(selectedYear, selectedMonth);
+      await payrollService.closeCycle({
+        periodLabel,
+        etbRate: 1,
+        paidOn: new Date().toISOString().split("T")[0],
+      });
+      toast.success(
+        `Period "${periodLabel}" payroll marked PAID & archived. Next month starts at 0.00 ETB.`
+      );
+      await refreshAll(false);
+      return true;
+    } catch (err: unknown) {
+      toast.handleApiError(err);
+      return false;
+    } finally {
+      setIsClosingMonth(false);
+    }
+  }, [isClosingMonth, selectedYear, selectedMonth, toast, refreshAll]);
 
   const revBreakdown = useMemo(
     () =>
@@ -326,8 +430,11 @@ export function useFinanceData(): UseFinanceDataResult {
     monthlyExpTotal,
     loading,
     isRefreshing,
+    isClosingMonth,
     loadError,
     resolveRevenueCompany,
     refreshAll,
+    goToNextMonth,
+    closeSelectedMonth,
   };
 }

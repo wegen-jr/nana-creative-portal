@@ -31,6 +31,7 @@ interface FinanceRecordDrawerProps {
   onDownloadDocument: (context: FinanceDetailsContext) => void;
   onMarkSettled?: (context: FinanceDetailsContext) => Promise<void> | void;
   isUpdatingStatus?: boolean;
+  isPeriodClosed?: boolean;
 }
 
 export function getFinanceStatusBadgeClass(status: string): string {
@@ -53,6 +54,7 @@ export default function FinanceRecordDrawer({
   onDownloadDocument,
   onMarkSettled,
   isUpdatingStatus = false,
+  isPeriodClosed = false,
 }: FinanceRecordDrawerProps) {
   if (!context) {
     return (
@@ -83,6 +85,7 @@ export default function FinanceRecordDrawer({
       : safeString(context.record.vendor, "—");
   const statusUpper = safeString(record.status).toUpperCase();
   const canMarkSettled =
+    !isPeriodClosed &&
     Boolean(onMarkSettled) &&
     statusUpper !== "CANCELLED" &&
     ((isRevenue && statusUpper !== "RECEIVED") ||
@@ -250,29 +253,33 @@ export default function FinanceRecordDrawer({
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onEdit(context);
-              }}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-border-subtle text-xs font-bold text-text-primary hover:border-[#8CC63F] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              <span>Edit</span>
-            </button>
+            {!isPeriodClosed && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onEdit(context);
+                  }}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl border border-border-subtle text-xs font-bold text-text-primary hover:border-[#8CC63F] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Edit</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onDelete(context);
-              }}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-red-500/30 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Delete</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onDelete(context);
+                  }}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl border border-red-500/30 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
