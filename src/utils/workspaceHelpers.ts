@@ -610,10 +610,15 @@ export function resolveSubmissionAsset(
 
   const fileHref = resolveSubmissionFileUrl(sub, fallbackStorageBase);
 
+  const deliverableUrlsFirst = Array.isArray(sub.deliverableUrls)
+    ? sub.deliverableUrls.find((u) => typeof u === "string" && u.trim().length > 0)
+    : sub.deliverableUrls;
+
   const videoHref = resolveSubmissionUrl(
     sub.videoUrl ||
       rawRecord.linkUrl ||
       sub.url ||
+      deliverableUrlsFirst ||
       rawRecord.deliverableUrl ||
       rawRecord.video_url ||
       rawRecord.link_url

@@ -436,6 +436,7 @@ export interface TaskSubmission {
   url?: string;
   videoUrl?: string;
   fileUrl?: string;
+  deliverableUrls?: string | string[];
   fileKey?: string;
   originalName?: string;
   notes?: string;

@@ -184,6 +184,7 @@ export function resolveSubmissionDocumentHref(
     attachment_url?: string;
     publicUrl?: string;
     public_url?: string;
+    deliverableUrls?: string | string[];
     deliverableUrl?: string;
     deliverable_url?: string;
     filePath?: string;
@@ -207,8 +208,15 @@ export function resolveSubmissionDocumentHref(
     safeString(sub.url).trim()
   );
 
+  const deliverableUrlsCandidate = Array.isArray(rawRecord.deliverableUrls)
+    ? rawRecord.deliverableUrls.find(
+        (u) => typeof u === "string" && u.trim().length > 0
+      )
+    : rawRecord.deliverableUrls;
+
   const candidates = [
     sub.fileUrl,
+    deliverableUrlsCandidate,
     rawRecord.file_url,
     rawRecord.documentUrl,
     rawRecord.document_url,
