@@ -32,8 +32,10 @@ const SAFE_DATA_URI_PREFIXES = [
   "data:text/plain",
 ];
 
+const DEFAULT_BACKEND_ORIGIN = "https://nana-backend-2jvy.onrender.com";
+
 /**
- * Resolves a hosted document URL directly (matching Companies' `company.documentUrl` pattern)
+ * Resolves a hosted document URL directly (matching Video URL's resolveSubmissionUrl pattern)
  * without mangling signed query params or rewriting valid http/https URLs.
  */
 export function resolveDirectDocumentUrl(rawUrl?: unknown): string | null {
@@ -65,6 +67,14 @@ export function resolveDirectDocumentUrl(rawUrl?: unknown): string | null {
     // not a valid absolute URL
   }
 
+  if (trimmed.startsWith("/api/")) return trimmed;
+  if (trimmed.startsWith("/")) {
+    const backendBase = (
+      process.env.NEXT_PUBLIC_API_URL?.trim() || DEFAULT_BACKEND_ORIGIN
+    ).replace(/\/+$/, "");
+    return `${backendBase}${trimmed}`;
+  }
+
   return null;
 }
 
@@ -83,7 +93,13 @@ export function resolveSubmissionDocumentHref(
     downloadUrl?: string;
     filePath?: string;
     file_url?: string;
-    file?: { url?: string; name?: string; originalName?: string } | null;
+    file?: {
+      url?: string;
+      signedUrl?: string;
+      downloadUrl?: string;
+      name?: string;
+      originalName?: string;
+    } | null;
   };
 
   const typeUpper = safeString(sub.deliverableType || rawRecord.type)
@@ -102,6 +118,8 @@ export function resolveSubmissionDocumentHref(
     rawRecord.publicUrl,
     rawRecord.downloadUrl,
     rawRecord.file?.url,
+    rawRecord.file?.signedUrl,
+    rawRecord.file?.downloadUrl,
     rawRecord.file_url,
     rawRecord.filePath,
     typeUpper === "DOCUMENT_FILE" || urlLooksLikeDoc ? sub.url : undefined,
