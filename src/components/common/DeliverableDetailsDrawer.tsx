@@ -270,9 +270,14 @@ export default function DeliverableDetailsDrawer({
     servicesMap,
     tiersMap,
     usersMap,
-    context?.payrollItem,
+    context,
     activeSubmission,
   ]);
+
+  const storageBase = useMemo(
+    () => inferStorageBaseFromCompanies(companiesMap),
+    [companiesMap]
+  );
 
   if (!context || !mergedTask || !resolved) {
     return (
@@ -358,10 +363,6 @@ export default function DeliverableDetailsDrawer({
   const statusMeta = getTaskStatusMeta(mergedTask.status);
   const rawAssetsHref = sanitizeHttpUrl(
     mergedTask.rawAssetsUrl || payrollItem?.rawAssetsUrl
-  );
-  const storageBase = useMemo(
-    () => inferStorageBaseFromCompanies(companiesMap),
-    [companiesMap]
   );
   const media = activeSubmission
     ? getSubmissionMedia(activeSubmission, resolved.assetProfile, storageBase)
