@@ -68,6 +68,30 @@ export interface DeliverableDetailsContext {
   isPaidCycle?: boolean;
 }
 
+async function hydrateSubmissionList(
+  taskId: string,
+  list: TaskSubmission[]
+): Promise<TaskSubmission[]> {
+  const hydrated = await Promise.all(
+    list.map(async (sub) => {
+      const media = getSubmissionMedia(sub);
+      if (!media.href && sub.id) {
+        try {
+          const fullSub = await taskSubmissionService.getSubmissionById(
+            taskId,
+            sub.id
+          );
+          if (fullSub) return { ...sub, ...fullSub };
+        } catch {
+          // Keep summary item if detail fetch fails
+        }
+      }
+      return sub;
+    })
+  );
+  return sortSubmissionsNewestFirst(hydrated);
+}
+
 interface DeliverableDetailsDrawerProps {
   isOpen: boolean;
   onClose: () => void;
@@ -151,25 +175,8 @@ export default function DeliverableDetailsDrawer({
       }
 
       if (subsRes.status === "fulfilled" && Array.isArray(subsRes.value)) {
-        const hydrated = await Promise.all(
-          subsRes.value.map(async (sub) => {
-            const media = getSubmissionMedia(sub);
-            if (!media.href && sub.id) {
-              try {
-                const fullSub = await taskSubmissionService.getSubmissionById(
-                  targetTaskId,
-                  sub.id
-                );
-                if (fullSub) return { ...sub, ...fullSub };
-              } catch {
-                // Keep summary item if detail fetch fails
-              }
-            }
-            return sub;
-          })
-        );
+        const sorted = await hydrateSubmissionList(targetTaskId, subsRes.value);
         if (cancelled) return;
-        const sorted = sortSubmissionsNewestFirst(hydrated);
         setSubmissions(sorted);
         if (
           initialSubmissionId &&
@@ -425,7 +432,8 @@ export default function DeliverableDetailsDrawer({
         setLiveTask(taskRes.value);
       }
       if (subsRes.status === "fulfilled" && Array.isArray(subsRes.value)) {
-        setSubmissions(sortSubmissionsNewestFirst(subsRes.value));
+        const sorted = await hydrateSubmissionList(mergedTask.id, subsRes.value);
+        setSubmissions(sorted);
       }
       onReviewSuccess?.();
     } catch (err: unknown) {
@@ -693,32 +701,34 @@ export default function DeliverableDetailsDrawer({
                   )}
 
                   <div className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-bg-app border border-border-subtle flex items-center justify-center shrink-0">
+                    <div className="flex items-start gap-3 min-w-0 flex-1">
+                      <div className="w-10 h-10 rounded-xl bg-bg-app border border-border-subtle flex items-center justify-center shrink-0 mt-0.5">
                         {renderAssetIcon(
                           activeSubmission.originalName || media.href
                         )}
                       </div>
-                      <div className="min-w-0">
-                        <span
-                          className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full mb-1 ${resolved.assetProfile.badgeClass}`}
-                        >
-                          {media.isVideo
-                            ? resolved.assetProfile.deliverableLinkBadge
-                            : resolved.assetProfile.deliverableFileBadge}
-                        </span>
-                        <p className="text-xs font-bold text-text-primary truncate">
-                          {media.isFile ? media.originalName : media.label}
-                        </p>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${resolved.assetProfile.badgeClass}`}
+                          >
+                            {media.isVideo
+                              ? resolved.assetProfile.deliverableLinkBadge
+                              : resolved.assetProfile.deliverableFileBadge}
+                          </span>
+                          <p className="text-xs font-bold text-text-primary truncate">
+                            {media.isFile ? media.originalName : media.label}
+                          </p>
+                        </div>
                         <a
                           href={media.href}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-[11px] font-mono text-brand-primary dark:text-brand-accent hover:underline truncate inline-flex items-center gap-1 max-w-full"
+                          className="text-xs font-mono text-brand-primary dark:text-brand-accent underline break-all hover:opacity-80 inline-flex items-start gap-1"
                           title={media.href}
                         >
-                          <span className="truncate">{media.href}</span>
-                          <ExternalLink className="w-3 h-3 shrink-0" />
+                          <span className="break-all">{media.href}</span>
+                          <ExternalLink className="w-3 h-3 shrink-0 mt-0.5" />
                         </a>
                       </div>
                     </div>
@@ -730,17 +740,24 @@ export default function DeliverableDetailsDrawer({
                       className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 shrink-0"
                     >
                       <span>
-                        {media.isFile ? media.originalName : "Open Video Link"}
+                        {media.isFile ? "Open Document" : "Open Video Link"}
                       </span>
                       <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                     </a>
                   </div>
                 </div>
               ) : (
-                <div className="p-3 rounded-xl bg-bg-surface border border-border-subtle text-xs text-gray-500">
-                  {media?.isFile && media.originalName
-                    ? media.originalName
-                    : "Notes only"}
+                <div className="p-3.5 rounded-xl bg-bg-surface border border-border-subtle text-xs text-gray-500 flex items-center justify-between gap-2">
+                  <span className="font-medium text-text-primary">
+                    {media?.isFile && media.originalName
+                      ? media.originalName
+                      : "Notes only"}
+                  </span>
+                  {media?.isFile && (
+                    <span className="text-[11px] text-amber-600 dark:text-amber-400">
+                      No direct storage URL saved on this legacy record
+                    </span>
+                  )}
                 </div>
               )}
 
