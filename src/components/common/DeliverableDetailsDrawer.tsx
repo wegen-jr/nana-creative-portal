@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
+  AlertCircle,
   AlertTriangle,
   Banknote,
   Building2,
@@ -19,12 +20,15 @@ import {
   Mail,
   Phone,
   RotateCcw,
+  Send,
   Tag,
   User,
   Video,
   Wallet,
 } from "lucide-react";
 import SlidingDrawer from "@/components/common/SlidingDrawer";
+import ConfirmationModal from "@/components/common/ConfirmationModal";
+import { useToast } from "@/contexts/ToastContext";
 import {
   Company,
   ServiceDepartment,
@@ -75,6 +79,8 @@ interface DeliverableDetailsDrawerProps {
   currentUser?: UserResponseDto | null;
   primaryActionLabel?: string;
   onPrimaryAction?: (task: Task) => void;
+  enableAdminReview?: boolean;
+  onReviewSuccess?: () => void;
 }
 
 export default function DeliverableDetailsDrawer({
@@ -88,11 +94,21 @@ export default function DeliverableDetailsDrawer({
   currentUser = null,
   primaryActionLabel,
   onPrimaryAction,
+  enableAdminReview = false,
+  onReviewSuccess,
 }: DeliverableDetailsDrawerProps) {
+  const toast = useToast();
   const [liveTask, setLiveTask] = useState<Task | null>(null);
   const [submissions, setSubmissions] = useState<TaskSubmission[]>([]);
   const [selectedSubmissionId, setSelectedSubmissionId] = useState<string>("");
   const [loadingDetail, setLoadingDetail] = useState(false);
+
+  // Admin inline review state (Approve & Request Revision)
+  const [showRevisionForm, setShowRevisionForm] = useState(false);
+  const [adminFeedback, setAdminFeedback] = useState("");
+  const [isSubmittingFeedback, setIsSubmittingFeedback] = useState(false);
+  const [showApproveConfirm, setShowApproveConfirm] = useState(false);
+  const [isApproving, setIsApproving] = useState(false);
 
   const targetTaskId =
     context?.task?.id ||
@@ -113,6 +129,9 @@ export default function DeliverableDetailsDrawer({
       setLiveTask(context?.task || context?.payrollItem?.parentTask || null);
       setSubmissions(context?.submission ? [context.submission] : []);
       setSelectedSubmissionId(initialSubmissionId);
+      setShowRevisionForm(false);
+      setAdminFeedback("");
+      setShowApproveConfirm(false);
 
       if (!targetTaskId) {
         setLoadingDetail(false);
@@ -330,6 +349,71 @@ export default function DeliverableDetailsDrawer({
         return <FileSpreadsheet className="w-5 h-5 text-emerald-500 shrink-0" />;
       default:
         return <FileText className="w-5 h-5 text-brand-accent shrink-0" />;
+    }
+  };
+
+  const handleApprove = async () => {
+    if (!activeSubmission) {
+      toast.error("No submission found to approve yet.");
+      setShowApproveConfirm(false);
+      return;
+    }
+    setIsApproving(true);
+    try {
+      await taskSubmissionService.approveSubmission(
+        mergedTask.id,
+        activeSubmission.id
+      );
+      toast.success(
+        `Task "${mergedTask.title}" approved and synced to 10th-of-month payroll`
+      );
+      setShowApproveConfirm(false);
+      onReviewSuccess?.();
+      onClose();
+    } catch (err: unknown) {
+      toast.handleApiError(err);
+    } finally {
+      setIsApproving(false);
+    }
+  };
+
+  const handleRejectWithFeedback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeSubmission) {
+      toast.error("No submission found to request revisions on.");
+      return;
+    }
+    if (!adminFeedback.trim()) {
+      toast.error("Please provide revision feedback for the creator.");
+      return;
+    }
+    setIsSubmittingFeedback(true);
+    try {
+      await taskSubmissionService.rejectSubmission(
+        mergedTask.id,
+        activeSubmission.id,
+        {
+          adminFeedback: adminFeedback.trim(),
+        }
+      );
+      toast.success("Revision requested. Task status updated to Revision.");
+      setShowRevisionForm(false);
+      setAdminFeedback("");
+      const [taskRes, subsRes] = await Promise.allSettled([
+        taskService.getTaskById(mergedTask.id),
+        taskSubmissionService.getSubmissionsByTaskId(mergedTask.id),
+      ]);
+      if (taskRes.status === "fulfilled" && taskRes.value) {
+        setLiveTask(taskRes.value);
+      }
+      if (subsRes.status === "fulfilled" && Array.isArray(subsRes.value)) {
+        setSubmissions(sortSubmissionsNewestFirst(subsRes.value));
+      }
+      onReviewSuccess?.();
+    } catch (err: unknown) {
+      toast.handleApiError(err);
+    } finally {
+      setIsSubmittingFeedback(false);
     }
   };
 
@@ -608,9 +692,16 @@ export default function DeliverableDetailsDrawer({
                         <p className="text-xs font-bold text-text-primary truncate">
                           {media.isFile ? media.originalName : media.label}
                         </p>
-                        <p className="text-[11px] font-mono text-gray-400 truncate">
-                          {media.href}
-                        </p>
+                        <a
+                          href={media.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[11px] font-mono text-brand-primary dark:text-brand-accent hover:underline truncate inline-flex items-center gap-1 max-w-full"
+                          title={media.href}
+                        >
+                          <span className="truncate">{media.href}</span>
+                          <ExternalLink className="w-3 h-3 shrink-0" />
+                        </a>
                       </div>
                     </div>
 
@@ -731,6 +822,57 @@ export default function DeliverableDetailsDrawer({
           </div>
         </div>
 
+        {/* Inline Request Revision Feedback Form */}
+        {enableAdminReview && showRevisionForm && activeSubmission && (
+          <form
+            onSubmit={handleRejectWithFeedback}
+            className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-3"
+          >
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-xs font-bold text-amber-700 dark:text-amber-300">
+                  Request Revisions from Creator
+                </p>
+                <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">
+                  Provide actionable feedback for the creator. Task will move to Revision.
+                </p>
+              </div>
+            </div>
+
+            <textarea
+              rows={3}
+              value={adminFeedback}
+              onChange={(e) => setAdminFeedback(e.target.value)}
+              placeholder="Write revision notes or feedback for the creator..."
+              className="w-full p-3 rounded-xl border border-amber-500/40 bg-bg-surface text-xs outline-none focus:ring-1 focus:ring-amber-500 resize-none text-text-primary"
+            />
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowRevisionForm(false)}
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-border-subtle text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="submit"
+                disabled={isSubmittingFeedback}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {isSubmittingFeedback ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5" />
+                )}
+                <span>Send Revision Request</span>
+              </button>
+            </div>
+          </form>
+        )}
+
         {/* Footer Actions */}
         <div className="pt-4 border-t border-border-subtle flex flex-wrap items-center justify-between gap-3">
           <button
@@ -741,20 +883,69 @@ export default function DeliverableDetailsDrawer({
             Close
           </button>
 
-          {primaryActionLabel && onPrimaryAction && (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onPrimaryAction(mergedTask);
-              }}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold tracking-wide shadow-md transition-all cursor-pointer"
-            >
-              {primaryActionLabel}
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {enableAdminReview && mergedTask.status !== "APPROVED" && (
+              <>
+                <button
+                  type="button"
+                  disabled={!activeSubmission}
+                  onClick={() => setShowRevisionForm(!showRevisionForm)}
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl border border-amber-500/40 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 text-xs font-bold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Request Revision</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!activeSubmission}
+                  onClick={() => setShowApproveConfirm(true)}
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold tracking-wide shadow-md transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Approve &amp; Add to Payroll</span>
+                </button>
+              </>
+            )}
+
+            {enableAdminReview && mergedTask.status === "APPROVED" && (
+              <div className="flex items-center gap-2 text-xs font-bold text-brand-primary dark:text-brand-accent bg-[#0B3B24]/10 dark:bg-[#0B3B24]/40 px-3.5 py-2 rounded-xl min-h-[44px]">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Task Approved &amp; Locked to 10th Payroll</span>
+              </div>
+            )}
+
+            {!enableAdminReview && primaryActionLabel && onPrimaryAction && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onPrimaryAction(mergedTask);
+                }}
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary text-xs font-bold tracking-wide shadow-md transition-all cursor-pointer"
+              >
+                {primaryActionLabel}
+              </button>
+            )}
+          </div>
         </div>
       </div>
+
+      {enableAdminReview && (
+        <ConfirmationModal
+          isOpen={showApproveConfirm}
+          onClose={() => setShowApproveConfirm(false)}
+          onConfirm={handleApprove}
+          title="Approve Deliverable & Authorize Payout"
+          message={`Are you sure you want to approve "${mergedTask.title}"? This marks the deliverable approved and schedules a ${formatEtb(
+            effectivePayoutEtb
+          )} payout for ${creatorName} in the upcoming payroll cycle.`}
+          warningNote="Once approved, the task rate is locked in ETB and added to the 10th-of-month cycle summary."
+          confirmText="Approve & Lock Payroll"
+          confirmVariant="warning"
+          isLoading={isApproving}
+        />
+      )}
     </SlidingDrawer>
   );
 }

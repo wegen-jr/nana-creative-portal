@@ -563,7 +563,7 @@ export default function TaskSubmissionsPage() {
               <tr className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 <th className="py-3.5 px-3.5 xl:px-5">Task &amp; Client</th>
                 <th className="py-3.5 px-3.5 xl:px-5">Creator / Submitter</th>
-                <th className="py-3.5 px-3.5 xl:px-5">Service Asset</th>
+                <th className="py-3.5 px-3.5 xl:px-5">Deliverable Media</th>
                 <th className="py-3.5 px-3.5 xl:px-5">Submission Time</th>
                 <th className="py-3.5 px-3.5 xl:px-5">Rate Locked</th>
                 <th className="py-3.5 px-3.5 xl:px-5">Status</th>
@@ -924,7 +924,7 @@ export default function TaskSubmissionsPage() {
         }
       />
 
-      {/* Deliverable Details Drawer */}
+      {/* Deliverable Details & Review Drawer */}
       <DeliverableDetailsDrawer
         isOpen={!!detailsContext}
         onClose={() => setDetailsContext(null)}
@@ -933,6 +933,8 @@ export default function TaskSubmissionsPage() {
         servicesMap={servicesMap}
         tiersMap={tiersMap}
         usersMap={usersMap}
+        enableAdminReview
+        onReviewSuccess={() => void fetchSubmissionsAndLookups(false)}
         primaryActionLabel="Open Review & Approval"
         onPrimaryAction={(t) => setSelectedTaskForReview(t)}
       />

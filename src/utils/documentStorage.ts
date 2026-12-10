@@ -32,24 +32,14 @@ const SAFE_DATA_URI_PREFIXES = [
   "data:text/plain",
 ];
 
-function isBrokenLegacyUploadPath(url: string): boolean {
-  const lower = url.trim().toLowerCase();
-  return (
-    lower.startsWith("/api/uploads/") ||
-    lower.includes("/api/uploads/") ||
-    lower.includes("nana-backend-2jvy.onrender.com/uploads/") ||
-    lower.startsWith("/uploads/")
-  );
-}
-
 /**
  * Resolves a hosted document URL directly (matching Companies' `company.documentUrl` pattern)
- * without mangling signed query params or rewriting to broken /uploads/ paths.
+ * without mangling signed query params or rewriting valid http/https URLs.
  */
 export function resolveDirectDocumentUrl(rawUrl?: unknown): string | null {
   if (typeof rawUrl !== "string") return null;
   const trimmed = rawUrl.trim();
-  if (!trimmed || isBrokenLegacyUploadPath(trimmed)) return null;
+  if (!trimmed) return null;
 
   const lower = trimmed.toLowerCase();
   if (
@@ -100,17 +90,21 @@ export function resolveSubmissionDocumentHref(
     .trim()
     .toUpperCase();
 
+  const urlLooksLikeDoc = /\.(pdf|docx?|xlsx?|pptx?|csv|txt|zip|png|jpe?g|webp)(\?|$|#)/i.test(
+    safeString(sub.url).trim()
+  );
+
   const candidates = [
-    rawRecord.signedUrl,
-    rawRecord.publicUrl,
     sub.fileUrl,
     rawRecord.documentUrl,
     rawRecord.attachmentUrl,
+    rawRecord.signedUrl,
+    rawRecord.publicUrl,
     rawRecord.downloadUrl,
     rawRecord.file?.url,
     rawRecord.file_url,
     rawRecord.filePath,
-    typeUpper === "DOCUMENT_FILE" ? sub.url : undefined,
+    typeUpper === "DOCUMENT_FILE" || urlLooksLikeDoc ? sub.url : undefined,
   ];
 
   for (const candidate of candidates) {
