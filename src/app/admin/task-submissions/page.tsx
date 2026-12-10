@@ -170,29 +170,42 @@ export default function TaskSubmissionsPage() {
       const submissionResults = await runBatched(
         safeTasks,
         async (task) => {
+          let list: TaskSubmission[] = [];
           try {
             const subs = await taskSubmissionService.getSubmissionsByTaskId(
               task.id
             );
-            const list =
+            list =
               Array.isArray(subs) && subs.length > 0
                 ? subs
                 : Array.isArray(task.submissions)
                 ? task.submissions
                 : [];
-            return list.map((sub) => ({
-              ...sub,
-              parentTask: task,
-            }));
           } catch {
-            const fallbackList = Array.isArray(task.submissions)
-              ? task.submissions
-              : [];
-            return fallbackList.map((sub) => ({
-              ...sub,
-              parentTask: task,
-            }));
+            list = Array.isArray(task.submissions) ? task.submissions : [];
           }
+
+          const hydratedList = await Promise.all(
+            list.map(async (sub) => {
+              const media = getSubmissionMedia(sub);
+              if (!media.href && sub.id) {
+                try {
+                  const fullSub = await taskSubmissionService.getSubmissionById(
+                    task.id,
+                    sub.id
+                  );
+                  if (fullSub) {
+                    return { ...sub, ...fullSub, parentTask: task };
+                  }
+                } catch {
+                  // Keep existing submission record if detail fetch fails
+                }
+              }
+              return { ...sub, parentTask: task };
+            })
+          );
+
+          return hydratedList;
         },
         5
       );
@@ -681,8 +694,8 @@ export default function TaskSubmissionsPage() {
                           </a>
                         ) : (
                           <span className="text-gray-400 text-xs font-medium">
-                            {media.isFile
-                              ? `${media.originalName} (re-upload required)`
+                            {media.isFile && media.originalName
+                              ? media.originalName
                               : "Notes only"}
                           </span>
                         )}

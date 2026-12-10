@@ -151,7 +151,25 @@ export default function DeliverableDetailsDrawer({
       }
 
       if (subsRes.status === "fulfilled" && Array.isArray(subsRes.value)) {
-        const sorted = sortSubmissionsNewestFirst(subsRes.value);
+        const hydrated = await Promise.all(
+          subsRes.value.map(async (sub) => {
+            const media = getSubmissionMedia(sub);
+            if (!media.href && sub.id) {
+              try {
+                const fullSub = await taskSubmissionService.getSubmissionById(
+                  targetTaskId,
+                  sub.id
+                );
+                if (fullSub) return { ...sub, ...fullSub };
+              } catch {
+                // Keep summary item if detail fetch fails
+              }
+            }
+            return sub;
+          })
+        );
+        if (cancelled) return;
+        const sorted = sortSubmissionsNewestFirst(hydrated);
         setSubmissions(sorted);
         if (
           initialSubmissionId &&
@@ -720,8 +738,8 @@ export default function DeliverableDetailsDrawer({
                 </div>
               ) : (
                 <div className="p-3 rounded-xl bg-bg-surface border border-border-subtle text-xs text-gray-500">
-                  {media?.isFile
-                    ? `${media.originalName} — File URL unavailable (re-upload required)`
+                  {media?.isFile && media.originalName
+                    ? media.originalName
                     : "Notes only"}
                 </div>
               )}

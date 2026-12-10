@@ -68,11 +68,20 @@ export function resolveDirectDocumentUrl(rawUrl?: unknown): string | null {
   }
 
   if (trimmed.startsWith("/api/")) return trimmed;
+  const backendBase = (
+    process.env.NEXT_PUBLIC_API_URL?.trim() || DEFAULT_BACKEND_ORIGIN
+  ).replace(/\/+$/, "");
+
   if (trimmed.startsWith("/")) {
-    const backendBase = (
-      process.env.NEXT_PUBLIC_API_URL?.trim() || DEFAULT_BACKEND_ORIGIN
-    ).replace(/\/+$/, "");
     return `${backendBase}${trimmed}`;
+  }
+
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/|$|\?|#)/i.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+
+  if (trimmed.includes("/") && !/^[a-z]+:/i.test(trimmed)) {
+    return `${backendBase}/${trimmed.replace(/^\/+/, "")}`;
   }
 
   return null;
@@ -93,6 +102,7 @@ export function resolveSubmissionDocumentHref(
     downloadUrl?: string;
     filePath?: string;
     file_url?: string;
+    deliverableUrl?: string;
     file?: {
       url?: string;
       signedUrl?: string;
@@ -112,16 +122,17 @@ export function resolveSubmissionDocumentHref(
 
   const candidates = [
     sub.fileUrl,
+    rawRecord.signedUrl,
+    rawRecord.downloadUrl,
     rawRecord.documentUrl,
     rawRecord.attachmentUrl,
-    rawRecord.signedUrl,
     rawRecord.publicUrl,
-    rawRecord.downloadUrl,
     rawRecord.file?.url,
     rawRecord.file?.signedUrl,
     rawRecord.file?.downloadUrl,
     rawRecord.file_url,
     rawRecord.filePath,
+    rawRecord.deliverableUrl,
     typeUpper === "DOCUMENT_FILE" || urlLooksLikeDoc ? sub.url : undefined,
   ];
 
@@ -131,7 +142,7 @@ export function resolveSubmissionDocumentHref(
   }
 
   const rawKey = safeString(sub.fileKey).trim();
-  if (rawKey && /^https?:\/\//i.test(rawKey)) {
+  if (rawKey && (/^https?:\/\//i.test(rawKey) || rawKey.includes("/"))) {
     return resolveDirectDocumentUrl(rawKey);
   }
 
