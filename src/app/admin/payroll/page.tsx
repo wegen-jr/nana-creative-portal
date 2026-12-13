@@ -1,764 +1,464 @@
+
 "use client";
 
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Wallet,
   Banknote,
   RefreshCw,
   Building2,
-  Lock,
-  History,
   FileCheck,
-  AlertCircle,
-  ChevronRight,
-  Loader2,
   Users,
   Layers,
-  ArrowRight,
   CheckCircle2,
-  Calendar,
+  Clock,
+  History,
+  X,
+  ChevronRight,
+  AlertCircle,
+  CalendarDays,
 } from "lucide-react";
-import {
-  Company,
-  CurrentPayrollCycleResponse,
-  PayrollCycle,
-  ServiceDepartment,
-  ServiceTier,
-  Task,
-  UserResponseDto,
-} from "@/types/api.types";
-import payrollService from "@/services/payrollService";
-import taskService from "@/services/taskService";
-import companyService from "@/services/companyService";
-import serviceDepartmentService from "@/services/serviceDepartmentService";
-import userService from "@/services/userService";
+
+import payrollService, {
+  CurrentPayrollResponse,
+  PayrollStaffSummary,
+  PayrollTask,
+} from "@/services/payrollService";
+
 import { useToast } from "@/contexts/ToastContext";
-import AnimatedCounter from "@/components/dashboard/AnimatedCounter";
-import ConfirmationModal from "@/components/common/ConfirmationModal";
-import SlidingDrawer from "@/components/common/SlidingDrawer";
-import DeliverableDetailsDrawer, {
-  DeliverableDetailsContext,
-} from "@/components/common/DeliverableDetailsDrawer";
 import {
   extractErrorMessage,
   formatEtb,
   safeDate,
-  safeNumber,
-  safeString,
-  settledValue,
 } from "@/utils/apiHelpers";
-import {
-  hydrateArchivedCycle,
-  HydratedArchivedCycle,
-  HydratedPayrollClientGroup,
-  HydratedPayrollStaffGroup,
-  hydratePayrollData,
-} from "@/utils/payrollHydration";
-import {
-  doesDateMatchPeriod,
-  findClosedCycleForPeriod,
-  formatPeriodLabel,
-  getNextMonthPeriod,
-  sumAmounts,
-} from "@/utils/financeMath";
 
-function getDefaultPeriodLabel(): string {
-  const today = new Date();
-  const nextMonthDate = new Date(today.getFullYear(), today.getMonth() + 1, 1);
-  const monthFmt = new Intl.DateTimeFormat("en-US", { month: "short" });
-  return `${monthFmt.format(today)} 10, ${today.getFullYear()} – ${monthFmt.format(
-    nextMonthDate
-  )} 9, ${nextMonthDate.getFullYear()}`;
+type Tab = "current" | "history" | "paid";
+
+type UnknownRecord = Record<string, unknown>;
+
+function localDateString(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+function currentPeriod() {
+  return localDateString().slice(0, 7);
+}
+
+function getString(
+  record: UnknownRecord,
+  ...keys: string[]
+): string {
+  for (const key of keys) {
+    const value = record[key];
+
+    if (value !== undefined && value !== null && String(value).trim()) {
+      return String(value);
+    }
+  }
+
+  return "—";
+}
+
+function getAmount(record: UnknownRecord): number {
+  const candidates = [
+    record.totalEtb,
+    record.subtotalEtb,
+    record.etbRate,
+    record.amount,
+    record.total,
+  ];
+
+  for (const value of candidates) {
+    const number = Number(value);
+
+    if (Number.isFinite(number)) return number;
+  }
+
+  return 0;
 }
 
 export default function PayrollPage() {
   const toast = useToast();
-  const mountedRef = useRef(true);
 
-  const [currentPayroll, setCurrentPayroll] =
-    useState<CurrentPayrollCycleResponse | null>(null);
-  const [payrollHistory, setPayrollHistory] = useState<PayrollCycle[]>([]);
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [companiesMap, setCompaniesMap] = useState<Record<string, Company>>({});
-  const [servicesMap, setServicesMap] = useState<
-    Record<string, ServiceDepartment>
-  >({});
-  const [tiersMap, setTiersMap] = useState<Record<string, ServiceTier>>({});
-  const [usersMap, setUsersMap] = useState<Record<string, UserResponseDto>>({});
+  const [payroll, setPayroll] =
+    useState<CurrentPayrollResponse | null>(null);
+
+  const [history, setHistory] = useState<UnknownRecord[]>([]);
+  const [paidTasks, setPaidTasks] = useState<UnknownRecord[]>([]);
+
+  const [activeTab, setActiveTab] = useState<Tab>("current");
 
   const [loading, setLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [closing, setClosing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const now = new Date();
-  const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
-  const [selectedMonth, setSelectedMonth] = useState<number>(
-    now.getMonth() + 1
-  );
+  const [selectedCreator, setSelectedCreator] =
+    useState<PayrollStaffSummary | null>(null);
 
-  // Tab: Current Cycle vs Closed Cycles History
-  const [activeTab, setActiveTab] = useState<"CURRENT" | "HISTORY">("CURRENT");
+  const [selectedCycle, setSelectedCycle] =
+    useState<UnknownRecord | null>(null);
 
-  // Close Cycle / Mark Paid Modal
-  const [isCloseModalOpen, setIsCloseModalOpen] = useState(false);
-  const [isClosingCycle, setIsClosingCycle] = useState(false);
-  const [closePeriodLabel, setClosePeriodLabel] = useState(() =>
-    formatPeriodLabel(now.getFullYear(), now.getMonth() + 1)
-  );
-  const [markPaidTarget, setMarkPaidTarget] =
-    useState<HydratedPayrollStaffGroup | null>(null);
+  const [periodLabel, setPeriodLabel] = useState(currentPeriod());
+  const [paidOn, setPaidOn] = useState(localDateString());
 
-  // Archived cycle inspection drawer (GET /payroll/{id})
-  const [selectedCycle, setSelectedCycle] = useState<PayrollCycle | null>(null);
-  const [loadingCycleDetail, setLoadingCycleDetail] = useState(false);
-
-  // Breakdown group & individual deliverable Details drawers
-  const [selectedStaffGroup, setSelectedStaffGroup] =
-    useState<HydratedPayrollStaffGroup | null>(null);
-  const [selectedClientGroup, setSelectedClientGroup] =
-    useState<HydratedPayrollClientGroup | null>(null);
-  const [detailsContext, setDetailsContext] =
-    useState<DeliverableDetailsContext | null>(null);
+  const [showCloseDialog, setShowCloseDialog] = useState(false);
 
   const fetchPayrollData = useCallback(
-    async (showRefreshToast = false) => {
+    async (showSuccess = false) => {
       setLoadError(null);
-      const results = await Promise.allSettled([
-        payrollService.getCurrentCycle(),
-        payrollService.getPayrollHistory(),
-        taskService.getAllTasks(),
-        companyService.getAllCompanies(),
-        serviceDepartmentService.getAllServices(true),
-        userService.getAllUsers(),
-      ]);
 
-      if (!mountedRef.current) return;
+      try {
+        const [currentResult, historyResult, paidResult] =
+          await Promise.allSettled([
+            payrollService.getCurrentPayroll(),
+            payrollService.getPayrollHistory(),
+            payrollService.getPaidTasks(),
+          ]);
 
-      const currentRes = results[0];
-      if (currentRes.status === "rejected") {
-        const msg = extractErrorMessage(
-          currentRes.reason,
-          "Unable to load current payroll cycle."
+        if (currentResult.status === "fulfilled") {
+          setPayroll(currentResult.value);
+        } else {
+          throw currentResult.reason;
+        }
+
+        if (historyResult.status === "fulfilled") {
+          setHistory(historyResult.value);
+        }
+
+        if (paidResult.status === "fulfilled") {
+          setPaidTasks(paidResult.value);
+        }
+
+        if (showSuccess) {
+          toast.success("Payroll data refreshed.");
+        }
+      } catch (error) {
+        const message = extractErrorMessage(
+          error,
+          "Failed to load payroll data."
         );
-        setLoadError(msg);
-        toast.error(msg);
-      } else {
-        setCurrentPayroll(currentRes.value);
-        if (currentRes.value.periodLabel) {
-          setClosePeriodLabel(currentRes.value.periodLabel);
-        }
-        if (showRefreshToast) {
-          toast.success("Payroll cycle summary updated");
-        }
+
+        setLoadError(message);
+        toast.error(message);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
       }
-
-      const historyData = settledValue(results[1], []);
-      const tasksData = settledValue(results[2], []);
-      const companiesData = settledValue(results[3], []);
-      const servicesData = settledValue(results[4], []);
-      const usersData = settledValue(results[5], []);
-
-      setPayrollHistory(Array.isArray(historyData) ? historyData : []);
-      setTasks(Array.isArray(tasksData) ? tasksData : []);
-
-      const cMap: Record<string, Company> = {};
-      if (Array.isArray(companiesData)) {
-        companiesData.forEach((c) => {
-          if (c?.id) cMap[c.id] = c;
-        });
-      }
-      setCompaniesMap(cMap);
-
-      const sMap: Record<string, ServiceDepartment> = {};
-      const tMap: Record<string, ServiceTier> = {};
-      if (Array.isArray(servicesData)) {
-        servicesData.forEach((s) => {
-          if (!s?.id) return;
-          sMap[s.id] = s;
-          const tiers = Array.isArray(s.tiers)
-            ? s.tiers
-            : Array.isArray(s.pricingTiers)
-            ? s.pricingTiers
-            : [];
-          tiers.forEach((t) => {
-            if (t?.id) tMap[t.id] = t;
-          });
-        });
-      }
-      setServicesMap(sMap);
-      setTiersMap(tMap);
-
-      const uMap: Record<string, UserResponseDto> = {};
-      if (Array.isArray(usersData)) {
-        usersData.forEach((u) => {
-          if (u?.id) uMap[u.id] = u;
-        });
-      }
-      setUsersMap(uMap);
-
-      setLoading(false);
-      setIsRefreshing(false);
     },
     [toast]
   );
 
   useEffect(() => {
-    mountedRef.current = true;
-    void Promise.resolve().then(() => {
-      if (mountedRef.current) {
-        void fetchPayrollData(false);
-      }
-    });
-    return () => {
-      mountedRef.current = false;
-    };
+    void fetchPayrollData();
   }, [fetchPayrollData]);
 
-  const handleRefresh = () => {
-    setIsRefreshing(true);
+  const tasksByCreator = useMemo(() => {
+    const grouped = new Map<string, PayrollTask[]>();
+
+    (payroll?.tasks ?? []).forEach((task) => {
+      const id = task.assignedToId;
+
+      if (!id) return;
+
+      const existing = grouped.get(id) ?? [];
+      existing.push(task);
+      grouped.set(id, existing);
+    });
+
+    return grouped;
+  }, [payroll]);
+
+  const tasksByCompany = useMemo(() => {
+    const grouped = new Map<string, PayrollTask[]>();
+
+    (payroll?.tasks ?? []).forEach((task) => {
+      const id = task.companyId || "unknown";
+
+      const existing = grouped.get(id) ?? [];
+      existing.push(task);
+      grouped.set(id, existing);
+    });
+
+    return grouped;
+  }, [payroll]);
+
+  const creatorTasks = selectedCreator
+    ? tasksByCreator.get(selectedCreator.userId) ?? []
+    : [];
+
+  const openCloseDialog = (creator: PayrollStaffSummary) => {
+    setSelectedCreator(creator);
+    setPeriodLabel(currentPeriod());
+    setPaidOn(localDateString());
+    setShowCloseDialog(true);
+  };
+
+  const closePayroll = async () => {
+    if (!selectedCreator) return;
+
+    if (!periodLabel.match(/^\d{4}-\d{2}$/)) {
+      toast.error("Period must use YYYY-MM format.");
+      return;
+    }
+
+    if (!paidOn) {
+      toast.error("Select the payment date.");
+      return;
+    }
+
+    const amount = Number(selectedCreator.subtotalEtb);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      toast.error("Invalid payroll payment amount.");
+      return;
+    }
+
+    setClosing(true);
+
+    try {
+      await payrollService.closePayroll({
+        userId: selectedCreator.userId,
+        periodLabel,
+        paidOn,
+
+        // As agreed: this is the total payment amount for this creator.
+        etbRate: amount,
+      });
+
+      toast.success(
+        `Payroll closed for ${selectedCreator.name}: ${formatEtb(amount)}`
+      );
+
+      setShowCloseDialog(false);
+      setSelectedCreator(null);
+
+      await fetchPayrollData();
+    } catch (error) {
+      toast.error(
+        extractErrorMessage(error, "Failed to close payroll.")
+      );
+    } finally {
+      setClosing(false);
+    }
+  };
+
+  const refresh = () => {
+    setRefreshing(true);
     void fetchPayrollData(true);
   };
 
-  const handleCloseCycle = async () => {
-    setIsClosingCycle(true);
+  const openCycle = async (id: string) => {
     try {
-      await payrollService.closeCycle({
-        periodLabel: closePeriodLabel || getDefaultPeriodLabel(),
-        etbRate: 1,
-        paidOn: new Date().toISOString().split("T")[0],
-      });
-      toast.success(
-        `Payroll cycle "${closePeriodLabel}" marked paid and archived`
+      const cycle = await payrollService.getPayrollCycle(id);
+      setSelectedCycle(cycle);
+    } catch (error) {
+      toast.error(
+        extractErrorMessage(error, "Could not load payroll details.")
       );
-      setIsCloseModalOpen(false);
-      void fetchPayrollData(false);
-    } catch (err: unknown) {
-      toast.handleApiError(err);
-    } finally {
-      setIsClosingCycle(false);
     }
   };
 
-  const handleInspectArchivedCycle = async (cycle: PayrollCycle) => {
-    setSelectedCycle(cycle);
-    setLoadingCycleDetail(true);
-    try {
-      const detailed = await payrollService.getCycleById(cycle.id);
-      if (mountedRef.current && detailed) {
-        setSelectedCycle(detailed);
-      }
-    } catch (err: unknown) {
-      toast.handleApiError(err);
-    } finally {
-      if (mountedRef.current) {
-        setLoadingCycleDetail(false);
-      }
-    }
-  };
-
-  const lookups = useMemo(
-    () => ({
-      tasks,
-      companiesMap,
-      servicesMap,
-      tiersMap,
-      usersMap,
-    }),
-    [tasks, companiesMap, servicesMap, tiersMap, usersMap]
-  );
-
-  const hydratedPayroll = useMemo(
-    () => hydratePayrollData(currentPayroll, lookups),
-    [currentPayroll, lookups]
-  );
-
-  const hydratedHistory = useMemo<HydratedArchivedCycle[]>(
-    () => payrollHistory.map((cycle) => hydrateArchivedCycle(cycle, lookups)),
-    [payrollHistory, lookups]
-  );
-
-  const hydratedSelectedCycle = useMemo<HydratedArchivedCycle | null>(
-    () => (selectedCycle ? hydrateArchivedCycle(selectedCycle, lookups) : null),
-    [selectedCycle, lookups]
-  );
-
-  const activeClosedCycle = useMemo(() => {
-    const match = findClosedCycleForPeriod(
-      payrollHistory,
-      selectedYear,
-      selectedMonth
-    );
-    return match ? hydrateArchivedCycle(match, lookups) : null;
-  }, [payrollHistory, selectedYear, selectedMonth, lookups]);
-
-  const isPeriodClosed = Boolean(activeClosedCycle);
-
-  const currentNow = new Date();
-  const isCurrentCalendarMonth =
-    selectedYear === currentNow.getFullYear() &&
-    selectedMonth === currentNow.getMonth() + 1;
-
-  const periodOpenTasks = useMemo(() => {
-    if (isPeriodClosed) return [];
-    const filtered = hydratedPayroll.tasks.filter((t) =>
-      t.approvedAt
-        ? doesDateMatchPeriod(t.approvedAt, selectedYear, selectedMonth)
-        : isCurrentCalendarMonth
-    );
-    return filtered;
-  }, [
-    isPeriodClosed,
-    hydratedPayroll.tasks,
-    selectedYear,
-    selectedMonth,
-    isCurrentCalendarMonth,
-  ]);
-
-  const staffGroups = useMemo<HydratedPayrollStaffGroup[]>(() => {
-    if (!activeClosedCycle && isCurrentCalendarMonth && periodOpenTasks.length === hydratedPayroll.tasks.length) {
-      return hydratedPayroll.byStaff;
-    }
-    const sourceTasks = activeClosedCycle
-      ? activeClosedCycle.tasks
-      : periodOpenTasks;
-    const map = new Map<string, HydratedPayrollStaffGroup>();
-    sourceTasks.forEach((t) => {
-      const key = t.staffId || t.staffName || "unassigned";
-      const existing = map.get(key) || {
-        staffId: t.staffId || "",
-        staffName: t.staffName || "Unassigned",
-        staffEmail: t.staffEmail || "",
-        totalUsd: 0,
-        totalEtb: 0,
-        taskCount: 0,
-        tasks: [],
-      };
-      existing.tasks.push(t);
-      existing.taskCount = existing.tasks.length;
-      existing.totalEtb = sumAmounts(existing.tasks.map((x) => x.rateEtb));
-      existing.totalUsd = existing.totalEtb;
-      map.set(key, existing);
-    });
-    return Array.from(map.values());
-  }, [activeClosedCycle, isCurrentCalendarMonth, periodOpenTasks, hydratedPayroll]);
-
-  const clientGroups = useMemo<HydratedPayrollClientGroup[]>(() => {
-    if (!activeClosedCycle && isCurrentCalendarMonth && periodOpenTasks.length === hydratedPayroll.tasks.length) {
-      return hydratedPayroll.byClient;
-    }
-    const sourceTasks = activeClosedCycle
-      ? activeClosedCycle.tasks
-      : periodOpenTasks;
-    const map = new Map<string, HydratedPayrollClientGroup>();
-    sourceTasks.forEach((t) => {
-      const key = t.companyId || t.companyName || "unknown";
-      const existing = map.get(key) || {
-        companyId: t.companyId || "",
-        companyName: t.companyName || "Unknown Client",
-        totalUsd: 0,
-        totalEtb: 0,
-        taskCount: 0,
-        tasks: [],
-      };
-      existing.tasks.push(t);
-      existing.taskCount = existing.tasks.length;
-      existing.totalEtb = sumAmounts(existing.tasks.map((x) => x.rateEtb));
-      existing.totalUsd = existing.totalEtb;
-      map.set(key, existing);
-    });
-    return Array.from(map.values());
-  }, [activeClosedCycle, isCurrentCalendarMonth, periodOpenTasks, hydratedPayroll]);
-
-  const itemizedTasks = activeClosedCycle
-    ? activeClosedCycle.tasks
-    : periodOpenTasks;
-  const totalEtb = activeClosedCycle
-    ? activeClosedCycle.totalEtb
-    : sumAmounts(periodOpenTasks.map((t) => t.rateEtb));
-  const approvedCount = activeClosedCycle
-    ? activeClosedCycle.tasks.length
-    : periodOpenTasks.length;
-
-  const handleGoToNextMonth = () => {
-    const next = getNextMonthPeriod(selectedYear, selectedMonth);
-    setSelectedYear(next.year);
-    setSelectedMonth(next.month);
-    setClosePeriodLabel(formatPeriodLabel(next.year, next.month));
-  };
+  const creators = payroll?.byStaff ?? [];
+  const companies = payroll?.byCompany ?? [];
+  const tasks = payroll?.tasks ?? [];
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
-      {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-bg-surface rounded-2xl border border-border-subtle p-6 sm:p-8 shadow-sm transition-colors">
-        <div>
-          <div className="flex items-center gap-2 mb-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-brand-accent animate-pulse" />
-            <span className="text-xs font-bold text-brand-primary dark:text-brand-accent uppercase tracking-wider">
-              Financial Disbursements &amp; 10th-of-Month Cycle
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-text-primary tracking-tight">
-            Payroll Management
-          </h1>
-          <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-xl">
-            Live compensation totals in Ethiopian Birr (ETB) derived directly from approved task submissions and locked tier pricing.
-          </p>
-        </div>
+    <div className="max-w-7xl mx-auto space-y-6">
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {isPeriodClosed ? (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B3B24] text-[#8CC63F] text-xs font-extrabold">
-              <Lock className="w-3.5 h-3.5" />
-              <span>Month Closed • PAID</span>
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 text-xs font-bold">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Month Open</span>
-            </span>
-          )}
+      {/* Header */}
+      <div className="bg-bg-surface rounded-2xl border border-border-subtle p-6 sm:p-8 shadow-sm">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div>
+            <div className="flex items-center gap-2 mb-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-brand-accent" />
+              <span className="text-xs font-bold text-brand-primary dark:text-brand-accent uppercase tracking-wider">
+                Finance Management
+              </span>
+            </div>
 
-          <div className="flex items-center gap-1.5">
-            <Calendar className="w-4 h-4 text-gray-400 hidden sm:block" />
-            <select
-              value={selectedMonth}
-              onChange={(e) => {
-                const m = Number(e.target.value);
-                setSelectedMonth(m);
-                setClosePeriodLabel(formatPeriodLabel(selectedYear, m));
-              }}
-              aria-label="Select Month"
-              className="h-11 px-3 rounded-xl border border-border-subtle bg-bg-app text-xs font-bold text-text-primary outline-none cursor-pointer"
-            >
-              {[
-                "January",
-                "February",
-                "March",
-                "April",
-                "May",
-                "June",
-                "July",
-                "August",
-                "September",
-                "October",
-                "November",
-                "December",
-              ].map((name, idx) => (
-                <option key={name} value={idx + 1}>
-                  {name}
-                </option>
-              ))}
-            </select>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-text-primary tracking-tight">
+              Payroll Management
+            </h1>
 
-            <select
-              value={selectedYear}
-              onChange={(e) => {
-                const y = Number(e.target.value);
-                setSelectedYear(y);
-                setClosePeriodLabel(formatPeriodLabel(y, selectedMonth));
-              }}
-              aria-label="Select Year"
-              className="h-11 px-3 rounded-xl border border-border-subtle bg-bg-app text-xs font-mono font-bold text-text-primary outline-none cursor-pointer"
-            >
-              {[selectedYear - 1, selectedYear, selectedYear + 1].map((yr) => (
-                <option key={yr} value={yr}>
-                  {yr}
-                </option>
-              ))}
-            </select>
+            <p className="text-sm text-gray-500 dark:text-gray-400 mt-2 max-w-xl">
+              Review outstanding approved tasks, record creator payments,
+              and inspect previous payroll cycles.
+            </p>
           </div>
 
           <button
             type="button"
-            onClick={handleRefresh}
-            disabled={isRefreshing}
-            className="p-3 rounded-xl border border-border-subtle text-gray-500 hover:text-text-primary hover:bg-border-subtle/50 transition-colors flex items-center gap-2 text-xs font-bold cursor-pointer disabled:opacity-50 min-h-[44px]"
-            title="Refresh live payroll"
+            onClick={refresh}
+            disabled={refreshing || loading}
+            className="min-h-[42px] px-4 rounded-xl bg-brand-primary text-white text-xs font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50"
           >
             <RefreshCw
-              className={`w-4 h-4 ${isRefreshing ? "animate-spin text-brand-accent" : ""}`}
+              className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`}
             />
-            <span className="hidden sm:inline">Refresh</span>
+            Refresh
           </button>
-
-          {!isPeriodClosed && totalEtb > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setMarkPaidTarget(null);
-                setClosePeriodLabel(
-                  formatPeriodLabel(selectedYear, selectedMonth)
-                );
-                setIsCloseModalOpen(true);
-              }}
-              className="px-5 py-3 rounded-xl bg-brand-primary hover:bg-brand-accent text-white hover:text-brand-primary font-bold text-xs tracking-wide shadow-md transition-all flex items-center gap-2 cursor-pointer min-h-[44px]"
-            >
-              <Lock className="w-4 h-4" />
-              <span>Close Month &amp; Mark Paid</span>
-            </button>
-          )}
-
-          {isPeriodClosed && (
-            <button
-              type="button"
-              onClick={handleGoToNextMonth}
-              className="px-4 py-3 rounded-xl bg-[#0B3B24] hover:bg-[#8CC63F] text-[#8CC63F] hover:text-[#0B3B24] font-extrabold text-xs transition-all flex items-center gap-2 cursor-pointer min-h-[44px]"
-            >
-              <span>Go to Next Month</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          )}
         </div>
       </div>
 
       {loadError && (
-        <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 text-xs text-red-600 dark:text-red-400">
-            <AlertCircle className="w-5 h-5 shrink-0" />
-            <span className="font-medium">{loadError}</span>
-          </div>
-          <button
-            type="button"
-            onClick={handleRefresh}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-brand-primary text-white text-xs font-bold cursor-pointer shrink-0"
-          >
-            Retry
-          </button>
+        <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-4 text-sm text-red-600 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          {loadError}
         </div>
       )}
 
-      {/* Live Backend Message Status Banner */}
-      {hydratedPayroll.message &&
-        !/\bUSD\b/i.test(hydratedPayroll.message) &&
-        !/1\s*USD/i.test(hydratedPayroll.message) && (
-          <div className="p-4 rounded-2xl bg-bg-surface border border-border-subtle shadow-sm flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-brand-primary/10 text-brand-primary dark:text-brand-accent flex items-center justify-center shrink-0">
-              <Wallet className="w-5 h-5 text-brand-accent" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block font-mono">
-                Cycle Status Message
-              </span>
-              <p className="text-xs sm:text-sm font-semibold text-text-primary leading-relaxed break-words">
-                {hydratedPayroll.message}
-              </p>
-            </div>
-          </div>
-        )}
+      {/* Summary cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
 
-      {/* Financial Metrics Strip (Pure ETB) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-        <div className="bg-bg-surface rounded-2xl border border-border-subtle p-6 shadow-sm flex items-center justify-between hover:-translate-y-0.5 transition-all">
-          <div>
-            <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-              Total ETB Payout
-            </span>
-            <div className="text-2xl sm:text-3xl font-extrabold text-emerald-600 dark:text-emerald-400 tracking-tight mt-1 font-mono">
-              {loading ? (
-                <div className="h-9 w-32 bg-border-subtle animate-pulse rounded" />
-              ) : (
-                formatEtb(totalEtb)
-              )}
-            </div>
-            <p className="text-[11px] text-gray-400 mt-1">
-              Open 10th-of-month cycle
-            </p>
-          </div>
-          <div className="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-            <Banknote className="w-6 h-6" />
-          </div>
-        </div>
+        <SummaryCard
+          title="Outstanding Tasks"
+          value={loading ? "—" : String(payroll?.totalTasks ?? 0)}
+          subtitle="Approved and unpaid"
+          icon={<FileCheck className="w-6 h-6" />}
+        />
 
-        <div className="bg-bg-surface rounded-2xl border border-border-subtle p-6 shadow-sm flex items-center justify-between hover:-translate-y-0.5 transition-all">
-          <div>
-            <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-              Approved Deliverables
-            </span>
-            <div className="text-3xl font-extrabold text-text-primary tracking-tight mt-1">
-              {loading ? (
-                <div className="h-9 w-12 bg-border-subtle animate-pulse rounded" />
-              ) : (
-                <AnimatedCounter value={approvedCount} />
-              )}
-            </div>
-            <p className="text-[11px] text-gray-400 mt-1">
-              Greenlit for billing
-            </p>
-          </div>
-          <div className="w-12 h-12 rounded-xl bg-brand-primary text-brand-accent flex items-center justify-center shrink-0">
-            <FileCheck className="w-6 h-6" />
-          </div>
-        </div>
+        <SummaryCard
+          title="Outstanding Payroll"
+          value={loading ? "—" : formatEtb(payroll?.totalEtb ?? 0)}
+          subtitle="Total amount owed"
+          icon={<Banknote className="w-6 h-6" />}
+          green
+        />
 
-        <div className="bg-bg-surface rounded-2xl border border-border-subtle p-6 shadow-sm flex items-center justify-between hover:-translate-y-0.5 transition-all">
-          <div>
-            <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-              Payable Creators
-            </span>
-            <div className="text-3xl font-extrabold text-text-primary tracking-tight mt-1">
-              {loading ? (
-                <div className="h-9 w-12 bg-border-subtle animate-pulse rounded" />
-              ) : (
-                <AnimatedCounter value={staffGroups.length} />
-              )}
-            </div>
-            <p className="text-[11px] text-gray-400 mt-1">
-              Across {clientGroups.length}{" "}
-              {clientGroups.length === 1 ? "client" : "clients"}
-            </p>
-          </div>
-          <div className="w-12 h-12 rounded-xl bg-bg-app border border-border-subtle text-gray-500 flex items-center justify-center shrink-0">
-            <Users className="w-6 h-6 text-brand-accent" />
-          </div>
-        </div>
+        <SummaryCard
+          title="Creators"
+          value={loading ? "—" : String(creators.length)}
+          subtitle="With outstanding payroll"
+          icon={<Users className="w-6 h-6" />}
+        />
+
+        <SummaryCard
+          title="Companies"
+          value={loading ? "—" : String(companies.length)}
+          subtitle="With approved tasks"
+          icon={<Building2 className="w-6 h-6" />}
+        />
+
       </div>
 
-      {/* Tabs: Active Cycle Breakdown vs Archived History */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle pb-3">
-        <button
-          type="button"
-          onClick={() => setActiveTab("CURRENT")}
-          className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-            activeTab === "CURRENT"
-              ? "bg-brand-primary text-white shadow-sm"
-              : "text-gray-400 hover:text-text-primary hover:bg-border-subtle/50"
-          }`}
+      {/* Navigation */}
+      <div className="flex flex-wrap gap-2 border-b border-border-subtle pb-3">
+        <TabButton
+          active={activeTab === "current"}
+          onClick={() => setActiveTab("current")}
+          icon={<Clock className="w-4 h-4" />}
         >
-          <Wallet className="w-4 h-4" />
-          <span>Active Cycle Breakdown ({approvedCount} Deliverables)</span>
-        </button>
+          Current Payroll
+        </TabButton>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab("HISTORY")}
-          className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-            activeTab === "HISTORY"
-              ? "bg-brand-primary text-white shadow-sm"
-              : "text-gray-400 hover:text-text-primary hover:bg-border-subtle/50"
-          }`}
+        <TabButton
+          active={activeTab === "history"}
+          onClick={() => setActiveTab("history")}
+          icon={<History className="w-4 h-4" />}
         >
-          <History className="w-4 h-4" />
-          <span>Archived Payroll Cycles ({hydratedHistory.length})</span>
-        </button>
+          Payroll History
+        </TabButton>
+
+        <TabButton
+          active={activeTab === "paid"}
+          onClick={() => setActiveTab("paid")}
+          icon={<CheckCircle2 className="w-4 h-4" />}
+        >
+          Paid Tasks
+        </TabButton>
       </div>
 
-      {/* Active Tab View */}
-      {activeTab === "CURRENT" && (
+      {/* CURRENT PAYROLL */}
+      {activeTab === "current" && (
         <div className="space-y-6">
-          {/* Creator Payout Summaries Card */}
-          <div className="bg-bg-surface rounded-2xl border border-border-subtle shadow-sm overflow-hidden p-6 sm:p-7 space-y-5">
-            <div className="flex items-center justify-between pb-4 border-b border-border-subtle">
+
+          {/* Creator breakdown */}
+          <section className="bg-bg-surface rounded-2xl border border-border-subtle p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-3 border-b border-border-subtle pb-4">
               <div>
-                <h3 className="text-base font-bold text-text-primary tracking-tight">
-                  Staff Payout Breakdown
-                </h3>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                  Earnings grouped by creator based on approved task rates in ETB.
+                <h2 className="text-base font-bold text-text-primary">
+                  Creator Payroll
+                </h2>
+                <p className="text-xs text-gray-500 mt-1">
+                  Outstanding compensation grouped by creator.
                 </p>
               </div>
 
-              <span className="text-xs font-mono font-bold text-gray-400">
-                {staffGroups.length}{" "}
-                {staffGroups.length === 1 ? "Creator" : "Creators"}
+              <span className="text-xs text-gray-400">
+                {creators.length} creators
               </span>
             </div>
 
-            {staffGroups.length === 0 ? (
-              <div className="py-12 text-center text-gray-400 space-y-2">
-                <Wallet className="w-10 h-10 text-gray-300 dark:text-gray-600 mx-auto" />
-                <p className="text-sm font-semibold text-text-primary">
-                  No approved tasks in active cycle
-                </p>
-                <p className="text-xs text-gray-500">
-                  When submitted deliverables are approved, creator payouts automatically populate here.
-                </p>
-              </div>
+            {loading ? (
+              <LoadingMessage />
+            ) : creators.length === 0 ? (
+              <EmptyMessage message="There are no outstanding approved tasks." />
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {staffGroups.map((s) => {
-                  const initials = safeString(s.staffName, "CR")
-                    .split(" ")
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {creators.map((creator) => {
+                  const initials = creator.name
+                    .split(/\s+/)
                     .filter(Boolean)
-                    .map((p) => p[0])
+                    .map((part) => part[0])
                     .join("")
                     .slice(0, 2)
                     .toUpperCase();
 
                   return (
                     <div
-                      key={s.staffId || s.staffName}
-                      className="p-4 rounded-xl bg-bg-app border border-border-subtle space-y-3 hover:border-brand-accent/40 transition-colors"
+                      key={creator.userId}
+                      className="p-4 rounded-xl bg-bg-app border border-border-subtle space-y-4"
                     >
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-brand-primary text-brand-accent font-bold text-xs flex items-center justify-center shrink-0">
+                        <div className="w-10 h-10 rounded-full bg-brand-primary text-brand-accent font-bold text-xs flex items-center justify-center">
                           {initials || "CR"}
                         </div>
+
                         <div className="min-w-0 flex-1">
                           <p className="font-bold text-text-primary text-sm truncate">
-                            {s.staffName}
+                            {creator.name}
                           </p>
-                          <p className="text-[11px] text-gray-400 truncate font-mono">
-                            {s.staffEmail || "—"}
+                          <p className="text-[11px] text-gray-400">
+                            {creator.taskCount} outstanding tasks
                           </p>
                         </div>
-                        {isPeriodClosed ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#0B3B24] text-[#8CC63F] shrink-0">
-                            PAID
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 shrink-0">
-                            PENDING
-                          </span>
-                        )}
+
+                        <span className="text-[10px] font-bold rounded-full px-2.5 py-1 bg-amber-500/10 text-amber-600">
+                          UNPAID
+                        </span>
                       </div>
 
-                      <div className="pt-2 border-t border-border-subtle/50 flex items-center justify-between gap-2">
+                      <div className="border-t border-border-subtle pt-3 flex items-end justify-between gap-3">
                         <div>
-                          <span className="text-[10px] text-gray-400 uppercase block">
-                            Tasks
-                          </span>
-                          <span className="text-xs font-bold text-text-primary">
-                            {safeNumber(s.taskCount)} Approved
-                          </span>
-                          {isPeriodClosed && activeClosedCycle?.paidOn && (
-                            <span className="block text-[10px] text-gray-400 font-mono">
-                              Paid: {safeDate(activeClosedCycle.paidOn)}
-                            </span>
-                          )}
+                          <p className="text-[10px] text-gray-400 uppercase">
+                            Total owed
+                          </p>
+                          <p className="text-lg font-bold font-mono text-emerald-600">
+                            {formatEtb(creator.subtotalEtb)}
+                          </p>
                         </div>
 
-                        <div className="text-right">
-                          <span className="text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400 block">
-                            {formatEtb(s.totalEtb)}
-                          </span>
-                          <div className="mt-1 flex items-center justify-end gap-2">
-                            {!isPeriodClosed && s.totalEtb > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setMarkPaidTarget(s);
-                                  setClosePeriodLabel(
-                                    formatPeriodLabel(
-                                      selectedYear,
-                                      selectedMonth
-                                    )
-                                  );
-                                  setIsCloseModalOpen(true);
-                                }}
-                                className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
-                              >
-                                Mark Paid
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setSelectedStaffGroup(s)}
-                              className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-brand-primary dark:text-brand-accent hover:underline cursor-pointer"
-                            >
-                              <span>Details</span>
-                              <ChevronRight className="w-3 h-3" />
-                            </button>
-                          </div>
+                        <div className="flex flex-col items-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedCreator(creator)}
+                            className="text-[11px] font-semibold text-brand-primary dark:text-brand-accent inline-flex items-center gap-1"
+                          >
+                            View tasks <ChevronRight className="w-3 h-3" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => openCloseDialog(creator)}
+                            className="px-3 py-2 rounded-lg bg-brand-primary text-white text-[11px] font-bold inline-flex items-center gap-1.5"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Close Payroll
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -766,595 +466,596 @@ export default function PayrollPage() {
                 })}
               </div>
             )}
-          </div>
+          </section>
 
-          {/* Client Totals Breakdown Card */}
-          {clientGroups.length > 0 && (
-            <div className="bg-bg-surface rounded-2xl border border-border-subtle shadow-sm overflow-hidden p-6 sm:p-7 space-y-5">
-              <div className="flex items-center justify-between pb-4 border-b border-border-subtle">
-                <div>
-                  <h3 className="text-base font-bold text-text-primary tracking-tight">
-                    Client Company Breakdown
-                  </h3>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                    Approved production spend grouped by registered client company.
-                  </p>
-                </div>
+          {/* Company breakdown */}
+          <section className="bg-bg-surface rounded-2xl border border-border-subtle p-5 sm:p-6 space-y-4">
+            <div className="border-b border-border-subtle pb-4">
+              <h2 className="text-base font-bold text-text-primary">
+                Company Breakdown
+              </h2>
+              <p className="text-xs text-gray-500 mt-1">
+                Outstanding task compensation grouped by company.
+              </p>
+            </div>
 
-                <span className="text-xs font-mono font-bold text-gray-400">
-                  {clientGroups.length}{" "}
-                  {clientGroups.length === 1 ? "Client" : "Clients"}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {clientGroups.map((c) => (
+            {companies.length === 0 ? (
+              <EmptyMessage message="No company breakdown available." />
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {companies.map((company) => (
                   <div
-                    key={c.companyId || c.companyName}
-                    className="p-4 rounded-xl bg-bg-app border border-border-subtle space-y-3 hover:border-brand-accent/40 transition-colors"
+                    key={company.companyId}
+                    className="p-4 rounded-xl bg-bg-app border border-border-subtle"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-brand-primary/10 text-brand-accent flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded-xl bg-brand-primary/10 text-brand-accent flex items-center justify-center">
                         <Building2 className="w-5 h-5" />
                       </div>
+
                       <div className="min-w-0 flex-1">
                         <p className="font-bold text-text-primary text-sm truncate">
-                          {c.companyName}
+                          {company.companyName}
                         </p>
                         <p className="text-[11px] text-gray-400">
-                          {safeNumber(c.taskCount)} Approved Deliverables
+                          {company.taskCount} outstanding tasks
                         </p>
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-border-subtle/50 flex items-center justify-between gap-2">
-                      <span className="text-[10px] text-gray-400 uppercase font-bold">
-                        Client Total
+                    <div className="border-t border-border-subtle mt-3 pt-3 flex items-center justify-between">
+                      <span className="text-[10px] text-gray-400 uppercase">
+                        Total value
                       </span>
-                      <div className="text-right">
-                        <span className="text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400 block">
-                          {formatEtb(c.totalEtb)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedClientGroup(c)}
-                          className="mt-1 inline-flex items-center gap-0.5 text-[11px] font-semibold text-brand-primary dark:text-brand-accent hover:underline cursor-pointer"
-                        >
-                          <span>Details</span>
-                          <ChevronRight className="w-3 h-3" />
-                        </button>
-                      </div>
+                      <span className="text-sm font-bold font-mono text-emerald-600">
+                        {formatEtb(company.subtotalEtb)}
+                      </span>
                     </div>
                   </div>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+          </section>
 
-          {/* Itemized Tasks Table (Desktop) + Cards (Mobile/Tablet) */}
-          <div className="bg-bg-surface rounded-2xl border border-border-subtle shadow-sm overflow-hidden">
-            <div className="p-6 border-b border-border-subtle flex items-center justify-between">
+          {/* Task details */}
+          <section className="bg-bg-surface rounded-2xl border border-border-subtle overflow-hidden">
+            <div className="p-5 sm:p-6 border-b border-border-subtle flex items-center justify-between">
               <div>
-                <h3 className="text-base font-bold text-text-primary tracking-tight">
-                  Itemized Task Deliverables
-                </h3>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                  Single source of truth linking every ETB payout back to its approved deliverable.
+                <h2 className="text-base font-bold text-text-primary">
+                  Outstanding Task Details
+                </h2>
+                <p className="text-xs text-gray-500 mt-1">
+                  Individual approved tasks awaiting payroll closure.
                 </p>
               </div>
 
-              <span className="text-xs font-mono font-bold text-gray-400">
-                {itemizedTasks.length} Items
+              <span className="text-xs text-gray-400">
+                {tasks.length} tasks
               </span>
             </div>
 
-            {/* Desktop Table */}
-            <div className="hidden lg:block w-full max-w-full overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead className="bg-bg-surface border-b border-border-subtle text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                  <tr>
-                    <th className="py-3.5 px-3.5 xl:px-5">Task &amp; Service</th>
-                    <th className="py-3.5 px-3.5 xl:px-5">Client Company</th>
-                    <th className="py-3.5 px-3.5 xl:px-5">Creator</th>
-                    <th className="py-3.5 px-3.5 xl:px-5">Approved Date</th>
-                    <th className="py-3.5 px-3.5 xl:px-5 text-right">
-                      Locked Rate (ETB)
-                    </th>
-                    <th className="py-3.5 px-3.5 xl:px-5 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-subtle text-xs">
-                  {itemizedTasks.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={6}
-                        className="py-12 text-center text-gray-400 text-xs"
-                      >
-                        No unbilled approved tasks in the current billing cycle.
-                      </td>
-                    </tr>
-                  ) : (
-                    itemizedTasks.map((t, index) => (
-                      <tr
-                        key={t.taskId || `${t.title}-${index}`}
-                        onClick={() =>
-                          setDetailsContext({
-                            task: t.parentTask || null,
-                            taskId: t.taskId,
-                            payrollItem: t,
-                            cycleLabel: hydratedPayroll.periodLabel,
-                          })
-                        }
-                        className="hover:bg-border-subtle/30 transition-colors cursor-pointer"
-                      >
-                        <td className="py-3 px-3.5 xl:px-5">
-                          <div className="space-y-1 max-w-xs">
-                            <p className="font-bold text-text-primary truncate">
-                              {t.title}
-                            </p>
-                            {t.serviceName !== "—" && (
-                              <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${t.assetProfile.badgeClass}`}
-                              >
-                                <Layers className="w-2.5 h-2.5" />
-                                <span>{t.serviceName}</span>
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap text-gray-600 dark:text-gray-300 font-medium">
-                          {t.companyName}
-                        </td>
-                        <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap">
-                          <div className="min-w-0">
-                            <p className="text-text-primary font-semibold">
-                              {t.staffName}
-                            </p>
-                            {t.staffEmail && (
-                              <p className="text-[11px] font-mono text-gray-400">
-                                {t.staffEmail}
-                              </p>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3.5 xl:px-5 whitespace-nowrap font-mono text-gray-400">
-                          {safeDate(t.approvedAt)}
-                        </td>
-                        <td className="py-3 px-3.5 xl:px-5 text-right whitespace-nowrap font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                          {formatEtb(t.rateEtb)}
-                        </td>
-                        <td
-                          className="py-3 px-3.5 xl:px-5 text-right whitespace-nowrap"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDetailsContext({
-                                task: t.parentTask || null,
-                                taskId: t.taskId,
-                                payrollItem: t,
-                                cycleLabel: hydratedPayroll.periodLabel,
-                              })
-                            }
-                            className="min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold text-gray-600 dark:text-gray-300 hover:text-brand-primary dark:hover:text-brand-accent hover:bg-brand-primary/5 dark:hover:bg-brand-accent/10 transition-colors inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <span>Details</span>
-                            <ChevronRight className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile & Tablet Stacked Cards */}
-            <div className="lg:hidden divide-y divide-border-subtle">
-              {itemizedTasks.length === 0 ? (
-                <div className="p-8 text-center text-gray-400 text-xs">
-                  No unbilled approved tasks in the current billing cycle.
-                </div>
-              ) : (
-                itemizedTasks.map((t, index) => (
-                  <div
-                    key={t.taskId || `${t.title}-${index}`}
-                    onClick={() =>
-                      setDetailsContext({
-                        task: t.parentTask || null,
-                        taskId: t.taskId,
-                        payrollItem: t,
-                        cycleLabel: hydratedPayroll.periodLabel,
-                      })
-                    }
-                    className="p-4 space-y-2.5 cursor-pointer hover:bg-border-subtle/20"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="font-bold text-sm text-text-primary truncate">
-                          {t.title}
-                        </p>
-                        <p className="text-xs text-gray-400 truncate mt-0.5">
-                          {t.companyName} • {t.staffName}
-                        </p>
-                        {t.serviceName !== "—" && (
-                          <span
-                            className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${t.assetProfile.badgeClass}`}
-                          >
-                            {t.serviceName}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-right shrink-0">
-                        <span className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg inline-block">
-                          {formatEtb(t.rateEtb)}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between pt-2 border-t border-border-subtle/50">
-                      <p className="text-[11px] font-mono text-gray-400">
-                        Approved: {safeDate(t.approvedAt)}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDetailsContext({
-                            task: t.parentTask || null,
-                            taskId: t.taskId,
-                            payrollItem: t,
-                            cycleLabel: hydratedPayroll.periodLabel,
-                          });
-                        }}
-                        className="min-h-[44px] px-2.5 text-xs font-semibold text-brand-primary dark:text-brand-accent inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <span>Details</span>
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
+            {tasks.length === 0 ? (
+              <EmptyMessage message="No outstanding tasks." />
+            ) : (
+              <div className="divide-y divide-border-subtle">
+                {tasks.map((task) => (
+                  <TaskRow key={task.id} task={task} />
+                ))}
+              </div>
+            )}
+          </section>
         </div>
       )}
 
-      {/* History Tab: Archived Closed Cycles */}
-      {activeTab === "HISTORY" && (
-        <div className="bg-bg-surface rounded-2xl border border-border-subtle shadow-sm overflow-hidden p-6 sm:p-7 space-y-4">
-          <div className="flex items-center justify-between pb-4 border-b border-border-subtle">
-            <div>
-              <h3 className="text-base font-bold text-text-primary tracking-tight">
-                Paid &amp; Archived Payroll Cycles
-              </h3>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Permanent records of closed billing periods and disbursement history in ETB. Select a cycle to inspect itemized deliverables.
-              </p>
-            </div>
+      {/* PAYROLL HISTORY */}
+      {activeTab === "history" && (
+        <section className="bg-bg-surface rounded-2xl border border-border-subtle overflow-hidden">
+          <div className="p-5 sm:p-6 border-b border-border-subtle">
+            <h2 className="text-base font-bold text-text-primary">
+              Payroll History
+            </h2>
+            <p className="text-xs text-gray-500 mt-1">
+              Previously closed payroll cycles.
+            </p>
           </div>
 
-          {hydratedHistory.length === 0 ? (
-            <div className="py-12 text-center text-gray-400 space-y-2">
-              <History className="w-10 h-10 text-gray-300 dark:text-gray-600 mx-auto" />
-              <p className="text-sm font-semibold text-text-primary">
-                No archived cycles yet
-              </p>
-              <p className="text-xs text-gray-500">
-                When you close and mark the active cycle paid, it will be archived here.
-              </p>
-            </div>
+          {history.length === 0 ? (
+            <EmptyMessage message="No closed payroll cycles found." />
           ) : (
             <div className="divide-y divide-border-subtle">
-              {hydratedHistory.map((cycle) => (
-                <button
-                  type="button"
-                  key={cycle.id}
-                  onClick={() => void handleInspectArchivedCycle(cycle)}
-                  className="w-full text-left py-4 px-2 -mx-2 rounded-xl hover:bg-border-subtle/20 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer min-h-[44px]"
+              {history.map((cycle, index) => {
+                const id = getString(cycle, "id", "payrollCycleId");
+
+                return (
+                  <button
+                    key={id !== "—" ? id : index}
+                    type="button"
+                    onClick={() => id !== "—" && void openCycle(id)}
+                    className="w-full text-left p-4 flex flex-wrap items-center gap-3 hover:bg-border-subtle/20"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+                      <CheckCircle2 className="w-5 h-5" />
+                    </div>
+
+                    <div className="flex-1 min-w-0">
+                      <p className="font-bold text-sm text-text-primary">
+                        {getString(cycle, "periodLabel", "period")}
+                      </p>
+                      <p className="text-[11px] text-gray-400">
+                        {getString(cycle, "name", "userName", "staffName")}
+                        {" · "}
+                        {getString(cycle, "paidOn", "closedAt", "createdAt")}
+                      </p>
+                    </div>
+
+                    <div className="text-right">
+                      <p className="font-mono font-bold text-emerald-600 text-sm">
+                        {formatEtb(getAmount(cycle))}
+                      </p>
+                      <p className="text-[10px] text-gray-400">
+                        Closed payroll
+                      </p>
+                    </div>
+
+                    <ChevronRight className="w-4 h-4 text-gray-400" />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* PAID TASKS */}
+      {activeTab === "paid" && (
+        <section className="bg-bg-surface rounded-2xl border border-border-subtle overflow-hidden">
+          <div className="p-5 sm:p-6 border-b border-border-subtle">
+            <h2 className="text-base font-bold text-text-primary">
+              Paid Task History
+            </h2>
+            <p className="text-xs text-gray-500 mt-1">
+              Tasks already included in a closed payroll cycle.
+            </p>
+          </div>
+
+          {paidTasks.length === 0 ? (
+            <EmptyMessage message="No paid tasks found." />
+          ) : (
+            <div className="divide-y divide-border-subtle">
+              {paidTasks.map((task, index) => (
+                <div
+                  key={getString(task, "id") !== "—"
+                    ? getString(task, "id")
+                    : index}
+                  className="p-4 flex items-center gap-3"
                 >
-                  <div className="space-y-1">
-                    <p className="font-bold text-text-primary text-sm">
-                      {safeString(cycle.periodLabel, "Archived Cycle")}
+                  <div className="w-9 h-9 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
+                    <CheckCircle2 className="w-4 h-4" />
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-sm text-text-primary truncate">
+                      {getString(task, "title", "taskTitle", "code")}
                     </p>
-                    <p className="text-xs text-gray-400 font-mono">
-                      Paid On: {safeDate(cycle.paidOn)}
+                    <p className="text-[11px] text-gray-400 truncate">
+                      {getString(task, "companyName")}
+                      {" · "}
+                      {getString(task, "staffName", "assignedToName")}
+                      {" · Paid "}
+                      {getString(task, "paidAt")}
                     </p>
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-3">
-                    <span className="font-mono font-bold text-sm text-emerald-600 dark:text-emerald-400">
-                      {formatEtb(cycle.totalEtb)}
-                    </span>
-                    <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />
-                  </div>
-                </button>
+                  <span className="font-mono font-bold text-sm text-emerald-600 whitespace-nowrap">
+                    {formatEtb(
+                      Number(
+                        task.rateEtbSnapshot ??
+                        task.rateEtb ??
+                        task.amount ??
+                        0
+                      )
+                    )}
+                  </span>
+                </div>
               ))}
             </div>
           )}
+        </section>
+      )}
+
+      {/* Creator task drawer */}
+      {selectedCreator && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <button
+            type="button"
+            aria-label="Close creator details"
+            onClick={() => setSelectedCreator(null)}
+            className="absolute inset-0 bg-black/50"
+          />
+
+          <div className="relative w-full max-w-lg h-full bg-bg-surface shadow-2xl overflow-y-auto">
+            <div className="sticky top-0 bg-bg-surface border-b border-border-subtle p-5 flex items-center justify-between z-10">
+              <div>
+                <h2 className="font-bold text-lg text-text-primary">
+                  {selectedCreator.name}
+                </h2>
+                <p className="text-xs text-gray-500">
+                  {creatorTasks.length} outstanding tasks
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedCreator(null)}
+                className="w-9 h-9 rounded-lg hover:bg-border-subtle flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="p-4 rounded-xl bg-bg-app border border-border-subtle">
+                <p className="text-[10px] uppercase font-bold text-gray-400">
+                  Total outstanding
+                </p>
+                <p className="text-2xl font-bold font-mono text-emerald-600 mt-1">
+                  {formatEtb(selectedCreator.subtotalEtb)}
+                </p>
+              </div>
+
+              {creatorTasks.map((task) => (
+                <TaskRow key={task.id} task={task} />
+              ))}
+
+              <button
+                type="button"
+                onClick={() => openCloseDialog(selectedCreator)}
+                className="w-full min-h-[46px] rounded-xl bg-brand-primary text-white text-sm font-bold inline-flex items-center justify-center gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Close This Creator's Payroll
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* Staff Payout Group Breakdown Drawer */}
-      <SlidingDrawer
-        isOpen={!!selectedStaffGroup}
-        onClose={() => setSelectedStaffGroup(null)}
-        title={selectedStaffGroup?.staffName || "Creator Payout Breakdown"}
-        subtitle={
-          selectedStaffGroup?.staffEmail ||
-          `${selectedStaffGroup?.taskCount || 0} Approved Deliverables`
-        }
-      >
-        {selectedStaffGroup && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="p-4 rounded-xl bg-bg-app border border-border-subtle">
-                <span className="text-[10px] font-bold uppercase text-gray-400 block">
-                  Approved Deliverables
-                </span>
-                <span className="text-xl font-extrabold text-text-primary mt-1 block">
-                  {selectedStaffGroup.taskCount}
+      {/* Close payroll confirmation */}
+      {showCloseDialog && selectedCreator && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Close confirmation"
+            onClick={() => !closing && setShowCloseDialog(false)}
+            className="absolute inset-0 bg-black/60"
+          />
+
+          <div className="relative w-full max-w-md bg-bg-surface border border-border-subtle rounded-2xl shadow-2xl p-6 space-y-5">
+            <div className="flex items-start justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-text-primary">
+                  Close Payroll
+                </h2>
+                <p className="text-xs text-gray-500 mt-1">
+                  Confirm the payroll record for this creator.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={closing}
+                onClick={() => setShowCloseDialog(false)}
+                className="w-8 h-8 rounded-lg hover:bg-border-subtle flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-bg-app border border-border-subtle p-4 space-y-3">
+              <div className="flex justify-between gap-3 text-sm">
+                <span className="text-gray-500">Creator</span>
+                <span className="font-semibold text-text-primary">
+                  {selectedCreator.name}
                 </span>
               </div>
-              <div className="p-4 rounded-xl bg-bg-app border border-border-subtle">
-                <span className="text-[10px] font-bold uppercase text-gray-400 block">
-                  Total Payout (ETB)
+
+              <div className="flex justify-between gap-3 text-sm">
+                <span className="text-gray-500">Outstanding tasks</span>
+                <span className="font-semibold text-text-primary">
+                  {selectedCreator.taskCount}
                 </span>
-                <span className="text-xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-1 block">
-                  {formatEtb(selectedStaffGroup.totalEtb)}
+              </div>
+
+              <div className="flex justify-between gap-3 text-sm">
+                <span className="text-gray-500">Total payment</span>
+                <span className="font-bold font-mono text-emerald-600">
+                  {formatEtb(selectedCreator.subtotalEtb)}
                 </span>
               </div>
             </div>
 
             <div className="space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
-                Itemized Deliverables
-              </h4>
-              {selectedStaffGroup.tasks.length === 0 ? (
-                <p className="text-xs text-gray-400 p-4 rounded-xl bg-bg-app border border-border-subtle text-center">
-                  No itemized task records attached to this creator summary.
-                </p>
-              ) : (
-                <div className="divide-y divide-border-subtle rounded-xl border border-border-subtle bg-bg-app overflow-hidden">
-                  {selectedStaffGroup.tasks.map((item, idx) => (
-                    <div
-                      key={item.taskId || `${item.title}-${idx}`}
-                      className="p-3.5 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="font-bold text-text-primary truncate">
-                          {item.title}
-                        </p>
-                        <p className="text-[11px] text-gray-400 truncate">
-                          {item.companyName} • {safeDate(item.approvedAt)}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                          {formatEtb(item.rateEtb)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDetailsContext({
-                              task: item.parentTask || null,
-                              taskId: item.taskId,
-                              payrollItem: item,
-                              cycleLabel: hydratedPayroll.periodLabel,
-                            })
-                          }
-                          className="min-h-[36px] px-2.5 rounded-lg text-xs font-semibold text-brand-primary dark:text-brand-accent hover:bg-brand-primary/10 cursor-pointer"
-                        >
-                          Details
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </SlidingDrawer>
+              <div>
+                <label className="block text-xs font-semibold text-text-primary mb-1.5">
+                  Payroll Period
+                </label>
 
-      {/* Client Company Group Breakdown Drawer */}
-      <SlidingDrawer
-        isOpen={!!selectedClientGroup}
-        onClose={() => setSelectedClientGroup(null)}
-        title={selectedClientGroup?.companyName || "Client Spend Breakdown"}
-        subtitle={`${selectedClientGroup?.taskCount || 0} Approved Deliverables`}
-      >
-        {selectedClientGroup && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="p-4 rounded-xl bg-bg-app border border-border-subtle">
-                <span className="text-[10px] font-bold uppercase text-gray-400 block">
-                  Approved Deliverables
-                </span>
-                <span className="text-xl font-extrabold text-text-primary mt-1 block">
-                  {selectedClientGroup.taskCount}
-                </span>
+                <input
+                  type="month"
+                  value={periodLabel}
+                  onChange={(event) => setPeriodLabel(event.target.value)}
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-bg-app border border-border-subtle text-sm text-text-primary"
+                />
               </div>
-              <div className="p-4 rounded-xl bg-bg-app border border-border-subtle">
-                <span className="text-[10px] font-bold uppercase text-gray-400 block">
-                  Client Total (ETB)
-                </span>
-                <span className="text-xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-1 block">
-                  {formatEtb(selectedClientGroup.totalEtb)}
-                </span>
+
+              <div>
+                <label className="block text-xs font-semibold text-text-primary mb-1.5">
+                  Payment Date
+                </label>
+
+                <input
+                  type="date"
+                  value={paidOn}
+                  onChange={(event) => setPaidOn(event.target.value)}
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-bg-app border border-border-subtle text-sm text-text-primary"
+                />
               </div>
             </div>
 
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
-                Itemized Deliverables
-              </h4>
-              {selectedClientGroup.tasks.length === 0 ? (
-                <p className="text-xs text-gray-400 p-4 rounded-xl bg-bg-app border border-border-subtle text-center">
-                  No itemized task records attached to this client summary.
+            <div className="rounded-lg bg-amber-500/10 border border-amber-500/20 p-3 text-xs text-amber-700 dark:text-amber-400">
+              Closing payroll records these approved tasks as paid in the
+              backend. This action should only be confirmed after the
+              payment has actually been made.
+            </div>
+
+            <div className="flex gap-3">
+              <button
+                type="button"
+                disabled={closing}
+                onClick={() => setShowCloseDialog(false)}
+                className="flex-1 min-h-[44px] rounded-xl border border-border-subtle text-sm font-semibold text-text-primary disabled:opacity-50"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                disabled={closing}
+                onClick={() => void closePayroll()}
+                className="flex-1 min-h-[44px] rounded-xl bg-brand-primary text-white text-sm font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {closing ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    Closing...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" />
+                    Confirm Payment
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Payroll cycle details */}
+      {selectedCycle && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Close cycle details"
+            onClick={() => setSelectedCycle(null)}
+            className="absolute inset-0 bg-black/60"
+          />
+
+          <div className="relative w-full max-w-2xl max-h-[85vh] overflow-y-auto bg-bg-surface border border-border-subtle rounded-2xl shadow-2xl">
+            <div className="sticky top-0 bg-bg-surface border-b border-border-subtle p-5 flex items-center justify-between">
+              <div>
+                <h2 className="font-bold text-lg text-text-primary">
+                  Payroll Cycle Details
+                </h2>
+                <p className="text-xs text-gray-500">
+                  {getString(selectedCycle, "periodLabel")}
                 </p>
-              ) : (
-                <div className="divide-y divide-border-subtle rounded-xl border border-border-subtle bg-bg-app overflow-hidden">
-                  {selectedClientGroup.tasks.map((item, idx) => (
-                    <div
-                      key={item.taskId || `${item.title}-${idx}`}
-                      className="p-3.5 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="font-bold text-text-primary truncate">
-                          {item.title}
-                        </p>
-                        <p className="text-[11px] text-gray-400 truncate">
-                          {item.staffName} • {safeDate(item.approvedAt)}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                          {formatEtb(item.rateEtb)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDetailsContext({
-                              task: item.parentTask || null,
-                              taskId: item.taskId,
-                              payrollItem: item,
-                              cycleLabel: hydratedPayroll.periodLabel,
-                            })
-                          }
-                          className="min-h-[36px] px-2.5 rounded-lg text-xs font-semibold text-brand-primary dark:text-brand-accent hover:bg-brand-primary/10 cursor-pointer"
-                        >
-                          Details
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedCycle(null)}
+                className="w-9 h-9 rounded-lg hover:bg-border-subtle flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-4 rounded-xl bg-bg-app border border-border-subtle">
+                  <p className="text-[10px] uppercase text-gray-400">
+                    Total ETB
+                  </p>
+                  <p className="font-bold font-mono text-emerald-600 mt-1">
+                    {formatEtb(getAmount(selectedCycle))}
+                  </p>
                 </div>
+
+                <div className="p-4 rounded-xl bg-bg-app border border-border-subtle">
+                  <p className="text-[10px] uppercase text-gray-400">
+                    Paid On
+                  </p>
+                  <p className="font-semibold text-text-primary mt-1 text-sm">
+                    {getString(selectedCycle, "paidOn", "closedAt")}
+                  </p>
+                </div>
+              </div>
+
+              <h3 className="font-bold text-sm text-text-primary">
+                Included Tasks
+              </h3>
+
+              {Array.isArray(selectedCycle.tasks) &&
+              selectedCycle.tasks.length > 0 ? (
+                (selectedCycle.tasks as UnknownRecord[]).map(
+                  (task, index) => (
+                    <div
+                      key={getString(task, "id") !== "—"
+                        ? getString(task, "id")
+                        : index}
+                      className="p-3 rounded-xl border border-border-subtle flex justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-sm text-text-primary truncate">
+                          {getString(task, "title", "code")}
+                        </p>
+                        <p className="text-[11px] text-gray-400">
+                          {getString(task, "code")}
+                        </p>
+                      </div>
+
+                      <span className="font-mono font-bold text-sm text-emerald-600 whitespace-nowrap">
+                        {formatEtb(
+                          Number(
+                            task.rateEtbSnapshot ??
+                            task.rateEtb ??
+                            task.amount ??
+                            0
+                          )
+                        )}
+                      </span>
+                    </div>
+                  )
+                )
+              ) : (
+                <EmptyMessage message="No task details were included in this response." />
               )}
             </div>
           </div>
-        )}
-      </SlidingDrawer>
+        </div>
+      )}
+    </div>
+  );
+}
 
-      {/* Archived Cycle Details Drawer */}
-      <SlidingDrawer
-        isOpen={!!hydratedSelectedCycle}
-        onClose={() => setSelectedCycle(null)}
-        title={hydratedSelectedCycle?.periodLabel || "Archived Payroll Cycle"}
-        subtitle={`Paid on ${safeDate(hydratedSelectedCycle?.paidOn)} • Pure ETB`}
-      >
-        {hydratedSelectedCycle && (
-          <div className="space-y-6">
-            <div className="p-4 rounded-xl bg-bg-app border border-border-subtle">
-              <span className="text-[10px] font-bold uppercase text-gray-400 block">
-                Total Paid (ETB)
-              </span>
-              <span className="text-2xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-1 block">
-                {formatEtb(hydratedSelectedCycle.totalEtb)}
-              </span>
-            </div>
+/* ---------------- Reusable UI ---------------- */
 
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
-                Itemized Deliverables
-              </h4>
+function SummaryCard({
+  title,
+  value,
+  subtitle,
+  icon,
+  green = false,
+}: {
+  title: string;
+  value: string;
+  subtitle: string;
+  icon: React.ReactNode;
+  green?: boolean;
+}) {
+  return (
+    <div className="bg-bg-surface rounded-2xl border border-border-subtle p-6 shadow-sm flex items-center justify-between gap-3">
+      <div className="min-w-0">
+        <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">
+          {title}
+        </span>
+        <div
+          className={`text-xl sm:text-2xl font-extrabold mt-1 font-mono ${
+            green ? "text-emerald-600" : "text-text-primary"
+          }`}
+        >
+          {value}
+        </div>
+        <p className="text-[11px] text-gray-400 mt-1">{subtitle}</p>
+      </div>
 
-              {loadingCycleDetail ? (
-                <div className="py-10 flex items-center justify-center gap-2 text-xs text-gray-400">
-                  <Loader2 className="w-4 h-4 animate-spin text-brand-accent" />
-                  <span>Loading archived cycle breakdown...</span>
-                </div>
-              ) : hydratedSelectedCycle.tasks.length === 0 ? (
-                <p className="text-xs text-gray-400 p-4 rounded-xl bg-bg-app border border-border-subtle text-center">
-                  No itemized task records attached to this cycle summary.
-                </p>
-              ) : (
-                <div className="divide-y divide-border-subtle rounded-xl border border-border-subtle bg-bg-app overflow-hidden">
-                  {hydratedSelectedCycle.tasks.map((item, idx) => (
-                    <div
-                      key={item.taskId || `${item.title}-${idx}`}
-                      className="p-3.5 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="font-bold text-text-primary truncate">
-                          {item.title}
-                        </p>
-                        <p className="text-[11px] text-gray-400 truncate">
-                          {item.companyName} • {item.staffName}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                          {formatEtb(item.rateEtb)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDetailsContext({
-                              task: item.parentTask || null,
-                              taskId: item.taskId,
-                              payrollItem: item,
-                              cycleLabel: hydratedSelectedCycle.periodLabel,
-                              isPaidCycle: true,
-                            })
-                          }
-                          className="min-h-[36px] px-2.5 rounded-lg text-xs font-semibold text-brand-primary dark:text-brand-accent hover:bg-brand-primary/10 cursor-pointer"
-                        >
-                          Details
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </SlidingDrawer>
+      <div className="w-12 h-12 rounded-xl bg-brand-primary/10 text-brand-accent flex items-center justify-center shrink-0">
+        {icon}
+      </div>
+    </div>
+  );
+}
 
-      {/* Deliverable Details Drawer */}
-      <DeliverableDetailsDrawer
-        isOpen={!!detailsContext}
-        onClose={() => setDetailsContext(null)}
-        context={detailsContext}
-        companiesMap={companiesMap}
-        servicesMap={servicesMap}
-        tiersMap={tiersMap}
-        usersMap={usersMap}
-      />
+function TabButton({
+  active,
+  onClick,
+  icon,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-colors ${
+        active
+          ? "bg-brand-primary text-white"
+          : "bg-bg-surface border border-border-subtle text-gray-500 hover:text-text-primary"
+      }`}
+    >
+      {icon}
+      {children}
+    </button>
+  );
+}
 
-      {/* Close Cycle / Mark Paid Confirmation Modal */}
-      <ConfirmationModal
-        isOpen={isCloseModalOpen}
-        onClose={() => {
-          setIsCloseModalOpen(false);
-          setMarkPaidTarget(null);
-        }}
-        onConfirm={handleCloseCycle}
-        title={
-          markPaidTarget
-            ? `Mark ${markPaidTarget.staffName} Paid & Close Period`
-            : "Close & Mark Payroll Cycle Paid"
-        }
-        message={
-          markPaidTarget
-            ? `Creator: ${markPaidTarget.staffName} • Period: ${closePeriodLabel} • Approved Tasks: ${safeNumber(
-                markPaidTarget.taskCount
-              )} • Creator Payout: ${formatEtb(
-                markPaidTarget.totalEtb
-              )}. Confirming settles the active "${closePeriodLabel}" cycle (${formatEtb(
-                totalEtb
-              )} across ${approvedCount} deliverables) via POST /payroll/close and resets active payouts to 0.00 ETB.`
-            : `Are you ready to mark cycle "${closePeriodLabel}" paid for ${formatEtb(
-                totalEtb
-              )}? This locks all ${approvedCount} approved deliverables and resets the active payout to 0.00 ETB.`
-        }
-        warningNote="Closed cycles are permanently archived and cannot be reopened."
-        confirmText="Confirm & Mark Paid"
-        confirmVariant="warning"
-        isLoading={isClosingCycle}
-      />
+function TaskRow({ task }: { task: PayrollTask }) {
+  const amount = Number(task.rateEtbSnapshot ?? 0);
+
+  return (
+    <div className="p-4 flex items-center gap-3 hover:bg-border-subtle/20">
+      <div className="w-9 h-9 rounded-lg bg-brand-primary/10 text-brand-accent flex items-center justify-center shrink-0">
+        <Layers className="w-4 h-4" />
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <p className="font-bold text-sm text-text-primary truncate">
+          {task.title}
+        </p>
+
+        <p className="text-[11px] text-gray-400 truncate">
+          {task.code || task.id}
+          {" · "}
+          {task.company?.companyName || "Unknown company"}
+          {" · "}
+          {task.assignedTo?.name || "Unknown creator"}
+        </p>
+
+        <p className="text-[10px] text-gray-400 mt-0.5">
+          Approved {task.approvedAt ? safeDate(task.approvedAt) : "—"}
+        </p>
+      </div>
+
+      <div className="text-right shrink-0">
+        <p className="font-mono font-bold text-sm text-emerald-600">
+          {formatEtb(amount)}
+        </p>
+
+        <span className="text-[10px] font-bold text-amber-600">
+          UNPAID
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function LoadingMessage() {
+  return (
+    <div className="py-10 text-center text-sm text-gray-400">
+      Loading payroll data...
+    </div>
+  );
+}
+
+function EmptyMessage({ message }: { message: string }) {
+  return (
+    <div className="py-10 text-center text-sm text-gray-400">
+      {message}
     </div>
   );
 }
