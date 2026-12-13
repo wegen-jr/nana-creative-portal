@@ -1,6 +1,6 @@
 
 import apiClient from "./apiClient";
-
+import type { CurrentPayrollCycleResponse } from "@/types/api.types";
 export interface PayrollTask {
   id: string;
   code?: string;
@@ -168,15 +168,25 @@ function extractArray(payload: unknown): UnknownRecord[] {
 }
 
 export const payrollService = {
-  async getCurrentPayroll(): Promise<CurrentPayrollResponse> {
+   async getCurrentPayroll(): Promise<CurrentPayrollResponse> {
     const response = await apiClient.get<unknown>("/payroll/current");
 
-    return normalizeCurrentPayroll(unwrapResponse(response.data));
+    return normalizeCurrentPayroll(
+      unwrapResponse<unknown>(response.data)
+    );
   },
 
-  async getCurrentCycle(): Promise<CurrentPayrollResponse> {
-  return this.getCurrentPayroll();
-},
+  async getCurrentCycle(): Promise<CurrentPayrollCycleResponse | null> {
+    const response = await apiClient.get<unknown>("/payroll/current");
+
+    const payload = unwrapResponse<unknown>(response.data);
+
+    if (!payload || typeof payload !== "object") {
+      return null;
+    }
+
+    return payload as CurrentPayrollCycleResponse;
+  },
 
   async closePayroll(
     payload: ClosePayrollRequest
