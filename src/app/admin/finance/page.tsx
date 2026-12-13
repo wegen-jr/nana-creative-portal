@@ -1,13 +1,11 @@
+
 "use client";
 
 import { useMemo, useState } from "react";
 import {
   AlertCircle,
-  ArrowRight,
-  CheckCircle2,
   FileDown,
   Landmark,
-  Lock,
   Plus,
   RefreshCw,
   Search,
@@ -56,6 +54,7 @@ const MONTH_NAMES = [
 export default function AdminFinancePage() {
   const toast = useToast();
   const { user } = useAuth();
+
   const {
     selectedYear,
     setSelectedYear,
@@ -72,18 +71,14 @@ export default function AdminFinancePage() {
     monthlyExpTotal,
     loading,
     isRefreshing,
-    isClosingMonth,
     loadError,
     resolveRevenueCompany,
     refreshAll,
-    goToNextMonth,
-    closeSelectedMonth,
   } = useFinanceData();
 
   const [activeTab, setActiveTab] = useState<FinanceTab>("revenue");
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | number | null>(null);
-  const [isCloseMonthModalOpen, setIsCloseMonthModalOpen] = useState(false);
 
   // Filters
   const [searchTerm, setSearchTerm] = useState("");
@@ -115,41 +110,51 @@ export default function AdminFinancePage() {
 
   const revenueCategories = useMemo(() => {
     const set = new Set<string>();
+
     revenues.forEach((r) => {
       const cat = safeString(r.category).trim();
       if (cat) set.add(cat);
     });
+
     return Array.from(set).sort();
   }, [revenues]);
 
   const expenseCategories = useMemo(() => {
     const set = new Set<string>();
+
     expenses.forEach((e) => {
       const cat = safeString(e.category).trim();
       if (cat) set.add(cat);
     });
+
     return Array.from(set).sort();
   }, [expenses]);
 
   const filteredRevenues = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
+
     return revenues.filter((r) => {
       if (!r) return false;
+
       const matchesQ =
         !q ||
         safeString(r.title).toLowerCase().includes(q) ||
         safeString(r.source).toLowerCase().includes(q) ||
         safeString(r.category).toLowerCase().includes(q) ||
         safeString(r.referenceNo).toLowerCase().includes(q);
+
       const matchesStatus =
         statusFilter === "ALL" ||
         safeString(r.status).toUpperCase() === statusFilter;
+
       const matchesCat =
         categoryFilter === "ALL" ||
         safeString(r.category).toLowerCase() === categoryFilter.toLowerCase();
+
       const dateStr = safeString(r.revenueDate).slice(0, 10);
       const matchesStart = !startDate || (dateStr && dateStr >= startDate);
       const matchesEnd = !endDate || (dateStr && dateStr <= endDate);
+
       return (
         matchesQ && matchesStatus && matchesCat && matchesStart && matchesEnd
       );
@@ -158,23 +163,29 @@ export default function AdminFinancePage() {
 
   const filteredExpenses = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
+
     return expenses.filter((e) => {
       if (!e) return false;
+
       const matchesQ =
         !q ||
         safeString(e.title).toLowerCase().includes(q) ||
         safeString(e.vendor).toLowerCase().includes(q) ||
         safeString(e.category).toLowerCase().includes(q) ||
         safeString(e.referenceNo).toLowerCase().includes(q);
+
       const matchesStatus =
         statusFilter === "ALL" ||
         safeString(e.status).toUpperCase() === statusFilter;
+
       const matchesCat =
         categoryFilter === "ALL" ||
         safeString(e.category).toLowerCase() === categoryFilter.toLowerCase();
+
       const dateStr = safeString(e.expenseDate).slice(0, 10);
       const matchesStart = !startDate || (dateStr && dateStr >= startDate);
       const matchesEnd = !endDate || (dateStr && dateStr <= endDate);
+
       return (
         matchesQ && matchesStatus && matchesCat && matchesStart && matchesEnd
       );
@@ -191,7 +202,9 @@ export default function AdminFinancePage() {
 
   const handleMarkRevenueReceived = async (rev: RevenueRecord) => {
     if (updatingId !== null) return;
+
     setUpdatingId(rev.id);
+
     try {
       await financeService.updateRevenue(rev.id, { status: "RECEIVED" });
       toast.success("Revenue marked as Received");
@@ -205,7 +218,9 @@ export default function AdminFinancePage() {
 
   const handleMarkExpensePaid = async (exp: ExpenseRecord) => {
     if (updatingId !== null) return;
+
     setUpdatingId(exp.id);
+
     try {
       await financeService.updateExpense(exp.id, { status: "PAID" });
       toast.success("Expense marked as Paid");
@@ -223,12 +238,15 @@ export default function AdminFinancePage() {
     } else {
       await handleMarkExpensePaid(ctx.record);
     }
+
     setDetailsContext(null);
   };
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget || isDeleting) return;
+
     setIsDeleting(true);
+
     try {
       if (deleteTarget.kind === "revenue") {
         await financeService.deleteRevenue(deleteTarget.record.id);
@@ -237,6 +255,7 @@ export default function AdminFinancePage() {
         await financeService.deleteExpense(deleteTarget.record.id);
         toast.success("Expense record deleted");
       }
+
       setDeleteTarget(null);
       await refreshAll(false);
     } catch (err: unknown) {
@@ -258,6 +277,7 @@ export default function AdminFinancePage() {
 
   const handleExportReport = async () => {
     setIsExportingPdf(true);
+
     try {
       await exportFinancialStatementPdf({
         periodLabel: `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`,
@@ -267,7 +287,7 @@ export default function AdminFinancePage() {
         pendingReceivablesEtb: kpis.pendingReceivablesEtb,
         operationalExpensesEtb: kpis.operationalExpensesEtb,
         payrollEtb: kpis.payrollEtb,
-        payrollApprovedCount: kpis.payrollCount,
+        payrollApprovedCount:kpis.paidPayrollCount + kpis.pendingPayrollCount,
         totalExpenditureEtb: kpis.totalOutflowEtb,
         netBalanceEtb: kpis.netOperatingBalanceEtb,
         revenues: filteredRevenues,
@@ -275,6 +295,7 @@ export default function AdminFinancePage() {
         payrollTasks: hydratedPayroll.tasks,
         resolveClientName: (rev) => resolveRevenueCompany(rev).name,
       });
+
       toast.success("Executive Financial Report PDF downloaded");
     } catch (err: unknown) {
       toast.handleApiError(err);
@@ -286,10 +307,12 @@ export default function AdminFinancePage() {
   const handleDownloadReceipt = async (rev: RevenueRecord) => {
     try {
       const { name, company } = resolveRevenueCompany(rev);
+
       const seq = Math.max(
         1,
         revenues.findIndex((r) => String(r.id) === String(rev.id)) + 1
       );
+
       await exportRevenueReceiptPdf(rev, name, company, seq);
       toast.success("Official Receipt PDF downloaded");
     } catch (err: unknown) {
@@ -303,6 +326,7 @@ export default function AdminFinancePage() {
         1,
         expenses.findIndex((e) => String(e.id) === String(exp.id)) + 1
       );
+
       await exportExpenseVoucherPdf(exp, seq);
       toast.success("Expense Voucher PDF downloaded");
     } catch (err: unknown) {
@@ -341,11 +365,14 @@ export default function AdminFinancePage() {
               <span>Finance &amp; Accounting</span>
             </span>
           </div>
+
           <h1 className="text-2xl sm:text-3xl font-extrabold text-text-primary tracking-tight">
             Revenue, Expenses &amp; Financing
           </h1>
+
           <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-2xl">
-            Track client retainers, operational expenses, approved payroll obligations, and live Profit &amp; Loss cashflow in pure ETB.
+            Track client retainers, operational expenses, approved payroll
+            obligations, and live Profit &amp; Loss cashflow in pure ETB.
           </p>
         </div>
 
@@ -376,12 +403,11 @@ export default function AdminFinancePage() {
 
           <button
             type="button"
-            disabled={kpis.isMonthClosed}
             onClick={() => {
               setExpenseToEdit(null);
               setIsExpenseModalOpen(true);
             }}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl border border-border-subtle bg-bg-app hover:border-red-500/50 text-text-primary text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            className="min-h-[44px] px-4 py-2.5 rounded-xl border border-border-subtle bg-bg-app hover:border-red-500/50 text-text-primary text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4 text-red-500" />
             <span>Record Expense</span>
@@ -389,12 +415,11 @@ export default function AdminFinancePage() {
 
           <button
             type="button"
-            disabled={kpis.isMonthClosed}
             onClick={() => {
               setRevenueToEdit(null);
               setIsRevenueModalOpen(true);
             }}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0B3B24] hover:bg-[#8CC63F] text-[#8CC63F] hover:text-[#0B3B24] text-xs font-extrabold flex items-center gap-2 transition-colors shadow-sm cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0B3B24] hover:bg-[#8CC63F] text-[#8CC63F] hover:text-[#0B3B24] text-xs font-extrabold flex items-center gap-2 transition-colors shadow-sm cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Record Revenue</span>
@@ -408,6 +433,7 @@ export default function AdminFinancePage() {
             <AlertCircle className="w-5 h-5 shrink-0" />
             <span className="font-medium">{loadError}</span>
           </div>
+
           <button
             type="button"
             onClick={() => void refreshAll(true)}
@@ -446,18 +472,6 @@ export default function AdminFinancePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {kpis.isMonthClosed ? (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B3B24] text-[#8CC63F] text-xs font-extrabold">
-              <Lock className="w-3.5 h-3.5" />
-              <span>Month Closed</span>
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-xs font-bold">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Month Open</span>
-            </span>
-          )}
-
           <select
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(Number(e.target.value))}
@@ -477,11 +491,7 @@ export default function AdminFinancePage() {
             aria-label="Select Year"
             className="h-10 px-3 rounded-xl border border-border-subtle bg-bg-app text-xs font-mono font-bold text-text-primary outline-none cursor-pointer"
           >
-            {[
-              selectedYear - 1,
-              selectedYear,
-              selectedYear + 1,
-            ]
+            {[selectedYear - 1, selectedYear, selectedYear + 1]
               .filter((v, i, arr) => arr.indexOf(v) === i)
               .map((yr) => (
                 <option key={yr} value={yr}>
@@ -489,26 +499,6 @@ export default function AdminFinancePage() {
                 </option>
               ))}
           </select>
-
-          {!kpis.isMonthClosed ? (
-            <button
-              type="button"
-              onClick={() => setIsCloseMonthModalOpen(true)}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500 text-amber-600 dark:text-amber-400 hover:text-white border border-amber-500/25 text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Lock className="w-3.5 h-3.5" />
-              <span>Close Month</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={goToNextMonth}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0B3B24] hover:bg-[#8CC63F] text-[#8CC63F] hover:text-[#0B3B24] text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <span>Go to Next Month</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          )}
         </div>
       </div>
 
@@ -575,6 +565,7 @@ export default function AdminFinancePage() {
               title="Start Date"
               className="h-11 px-3 rounded-xl border border-border-subtle bg-bg-app text-xs text-text-primary outline-none"
             />
+
             <input
               type="date"
               value={endDate}
@@ -621,7 +612,6 @@ export default function AdminFinancePage() {
           onDownloadReceipt={(rev) => void handleDownloadReceipt(rev)}
           onMarkReceived={(rev) => void handleMarkRevenueReceived(rev)}
           updatingId={updatingId}
-          isPeriodClosed={kpis.isMonthClosed}
         />
       )}
 
@@ -643,7 +633,6 @@ export default function AdminFinancePage() {
           onDownloadVoucher={(exp) => void handleDownloadVoucher(exp)}
           onMarkPaid={(exp) => void handleMarkExpensePaid(exp)}
           updatingId={updatingId}
-          isPeriodClosed={kpis.isMonthClosed}
         />
       )}
 
@@ -688,9 +677,9 @@ export default function AdminFinancePage() {
         onDownloadDocument={handleDownloadFromDrawer}
         onMarkSettled={handleMarkSettledFromDrawer}
         isUpdatingStatus={updatingId !== null}
-        isPeriodClosed={kpis.isMonthClosed}
       />
 
+      {/* Delete confirmation only. Month closing is no longer part of Finance. */}
       <ConfirmationModal
         isOpen={!!deleteTarget}
         onClose={() => setDeleteTarget(null)}
@@ -706,33 +695,6 @@ export default function AdminFinancePage() {
         )}" (${deleteSubtitle || ""})?`}
         warningNote="This will immediately recalculate your live ETB Profit & Loss totals."
         confirmText="Delete Record"
-      />
-
-      <ConfirmationModal
-        isOpen={isCloseMonthModalOpen}
-        onClose={() => setIsCloseMonthModalOpen(false)}
-        onConfirm={async () => {
-          const ok = await closeSelectedMonth();
-          if (ok) setIsCloseMonthModalOpen(false);
-        }}
-        isLoading={isClosingMonth}
-        confirmVariant="warning"
-        title={`Close ${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}?`}
-        message={`Target Period: ${MONTH_NAMES[selectedMonth - 1]} ${selectedYear} • Total Revenue: ${formatETB(
-          kpis.totalRevenueEtb
-        )} • Operating Expenses: ${formatETB(
-          kpis.operationalExpensesEtb
-        )} • Payroll Obligation: ${formatETB(
-          kpis.payrollEtb
-        )} • Net Operating Balance: ${formatETB(kpis.netOperatingBalanceEtb)}`}
-        warningNote={
-          kpis.pendingPayrollEtb > 0
-            ? `${kpis.payrollCount} approved deliverable(s) totaling ${formatETB(
-                kpis.pendingPayrollEtb
-              )} are currently UNPAID. Closing this month will mark them PAID via POST /payroll/close, archive the cycle, and reset active payouts to 0.00 ETB.`
-            : "All approved payroll tasks for this period are settled. Closing will archive the cycle."
-        }
-        confirmText="Close Month & Mark Payroll Paid"
       />
     </div>
   );

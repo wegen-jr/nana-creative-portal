@@ -163,52 +163,16 @@ export function doesDateMatchPeriod(
   return parsed.getUTCFullYear() === year && parsed.getUTCMonth() + 1 === month;
 }
 
-export function findClosedCycleForPeriod<
-  T extends {
-    periodLabel?: string;
-    paidOn?: string;
-    closedAt?: string;
-    createdAt?: string;
-  }
->(cycles: T[], year: number, month: number): T | null {
-  const monthName = MONTH_NAMES[Math.min(12, Math.max(1, month)) - 1].toLowerCase();
-  const shortMonth = monthName.slice(0, 3);
-  const yearStr = String(year);
 
-  for (const cycle of cycles) {
-    const label = safeString(cycle.periodLabel).toLowerCase();
-    if (
-      label.includes(yearStr) &&
-      (label.includes(monthName) || label.includes(shortMonth))
-    ) {
-      return cycle;
-    }
-    if (
-      doesDateMatchPeriod(cycle.paidOn, year, month) ||
-      doesDateMatchPeriod(cycle.closedAt, year, month) ||
-      doesDateMatchPeriod(cycle.createdAt, year, month)
-    ) {
-      return cycle;
-    }
-  }
-  return null;
-}
 
-/**
- * Computes period KPIs using backend Profit & Loss as the single source of truth
- * when available, integer-cent math, strict separation of realized vs. pending revenue,
- * paid vs. pending payroll, and zero double-counting of approved payroll.
- */
 export function computeFinanceKpis(params: {
   revenues: RevenueRecord[];
   expenses: ExpenseRecord[];
   profitLoss: ProfitLossReport | null;
   paidPayrollEtb: number;
   pendingPayrollEtb: number;
-  payrollCount: number;
-  isMonthClosed?: boolean;
-  closedCycleLabel?: string;
-  closedPaidOn?: string;
+  paidPayrollCount: number;
+  pendingPayrollCount: number;
 }): FinanceKpis {
   const {
     revenues,
@@ -216,10 +180,8 @@ export function computeFinanceKpis(params: {
     profitLoss,
     paidPayrollEtb,
     pendingPayrollEtb,
-    payrollCount,
-    isMonthClosed = false,
-    closedCycleLabel,
-    closedPaidOn,
+    paidPayrollCount,
+    pendingPayrollCount,
   } = params;
 
   const activeRevenues = revenues.filter(
@@ -237,15 +199,11 @@ export function computeFinanceKpis(params: {
 
   const pendingReceivablesEtb = sumAmounts(
     activeRevenues
-      .filter((r) => {
-        const st = safeString(r.status).toUpperCase();
-        return (
-          st === "PENDING" ||
-          st === "UNPAID" ||
-          st === "PARTIAL" ||
-          st === "OVERDUE"
-        );
-      })
+      .filter((r) =>
+        ["PENDING", "UNPAID", "PARTIAL", "OVERDUE"].includes(
+          safeString(r.status).toUpperCase()
+        )
+      )
       .map((r) => r.amount)
   );
 
@@ -300,14 +258,17 @@ export function computeFinanceKpis(params: {
 
   const safePaidPayrollEtb = fromCents(toCents(paidPayrollEtb));
   const safePendingPayrollEtb = fromCents(toCents(pendingPayrollEtb));
-  const payrollEtb = addAmounts(safePaidPayrollEtb, safePendingPayrollEtb);
+  const payrollEtb = addAmounts(
+    safePaidPayrollEtb,
+    safePendingPayrollEtb
+  );
 
-  // Check whether the backend P&L already includes payroll so we never double-count
   const backendPayrollField = pickMonetaryAmount(
     profitLoss?.payrollExpenses,
     profitLoss?.payrollTotal,
     profitLoss?.approvedPayroll
   );
+
   const payrollIncludedInBackendExpenses = Boolean(
     profitLoss?.includesPayroll || backendPayrollField > 0
   );
@@ -331,7 +292,6 @@ export function computeFinanceKpis(params: {
     totalOutflowEtb
   );
 
-  // Realized Cashflow = cash actually RECEIVED minus PAID operating expenses & PAID payroll
   const realizedCashflowEtb = subtractAmounts(
     settledRevenueEtb,
     addAmounts(paidExpensesEtb, safePaidPayrollEtb)
@@ -347,11 +307,9 @@ export function computeFinanceKpis(params: {
     payrollEtb,
     paidPayrollEtb: safePaidPayrollEtb,
     pendingPayrollEtb: safePendingPayrollEtb,
-    payrollCount,
+    paidPayrollCount: Math.max(0, paidPayrollCount),
+    pendingPayrollCount: Math.max(0, pendingPayrollCount),
     payrollIncludedInBackendExpenses,
-    isMonthClosed,
-    closedCycleLabel,
-    closedPaidOn,
     totalOutflowEtb,
     netOperatingBalanceEtb,
     realizedCashflowEtb,

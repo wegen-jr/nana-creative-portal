@@ -159,16 +159,13 @@ export interface FinanceKpis {
   payrollEtb: number;
   paidPayrollEtb: number;
   pendingPayrollEtb: number;
-  payrollCount: number;
+  paidPayrollCount: number;
+  pendingPayrollCount: number;
   payrollIncludedInBackendExpenses: boolean;
-  isMonthClosed: boolean;
-  closedCycleLabel?: string;
-  closedPaidOn?: string;
   totalOutflowEtb: number;
   netOperatingBalanceEtb: number;
   realizedCashflowEtb: number;
 }
-
 export type FinanceDetailsContext =
   | { kind: "revenue"; record: RevenueRecord; clientName: string }
   | { kind: "expense"; record: ExpenseRecord };

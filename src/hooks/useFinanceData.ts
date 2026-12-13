@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Company,
   CurrentPayrollCycleResponse,
-  PayrollCycle,
   ServiceDepartment,
   ServiceTier,
   Task,
@@ -32,14 +31,11 @@ import {
   settledValue,
 } from "@/utils/apiHelpers";
 import {
-  hydrateArchivedCycle,
   hydratePayrollData,
 } from "@/utils/payrollHydration";
 import {
   computeFinanceKpis,
   doesDateMatchPeriod,
-  findClosedCycleForPeriod,
-  formatPeriodLabel,
   fromCents,
   getMonthDateRange,
   getNextMonthPeriod,
@@ -48,6 +44,39 @@ import {
   toCents,
 } from "@/utils/financeMath";
 
+interface PayrollPaymentRecord {
+  id: string;
+  periodLabel: string;
+  paidOn: string;
+  totalTasks: number;
+  totalEtb: string | number;
+  userId: string;
+  user?: {
+    id: string;
+    name: string;
+    email?: string;
+  };
+}
+
+function normalizePayrollPayments(
+  records: unknown
+): PayrollPaymentRecord[] {
+  if (!Array.isArray(records)) return [];
+
+  return records.filter((item): item is PayrollPaymentRecord => {
+    if (!item || typeof item !== "object") return false;
+
+    const record = item as Record<string, unknown>;
+
+    return (
+      typeof record.id === "string" &&
+      typeof record.periodLabel === "string" &&
+      typeof record.userId === "string" &&
+      Number.isFinite(Number(record.totalEtb)) &&
+      Number.isFinite(Number(record.totalTasks))
+    );
+  });
+}
 export interface UseFinanceDataResult {
   selectedYear: number;
   setSelectedYear: (year: number) => void;
@@ -68,7 +97,6 @@ export interface UseFinanceDataResult {
   monthlyExpTotal: number;
   loading: boolean;
   isRefreshing: boolean;
-  isClosingMonth: boolean;
   loadError: string | null;
   resolveRevenueCompany: (rev: RevenueRecord) => {
     name: string;
@@ -76,7 +104,6 @@ export interface UseFinanceDataResult {
   };
   refreshAll: (showRefreshToast?: boolean) => Promise<void>;
   goToNextMonth: () => void;
-  closeSelectedMonth: () => Promise<boolean>;
 }
 
 export function useFinanceData(): UseFinanceDataResult {
@@ -101,7 +128,9 @@ export function useFinanceData(): UseFinanceDataResult {
   const [payroll, setPayroll] = useState<CurrentPayrollCycleResponse | null>(
     null
   );
-  const [payrollHistory, setPayrollHistory] = useState<PayrollCycle[]>([]);
+  const [payrollHistory, setPayrollHistory] = useState<
+    PayrollPaymentRecord[]
+    >([]);  
   const [profitLoss, setProfitLoss] = useState<ProfitLossReport | null>(null);
   const [monthlyRevSummary, setMonthlyRevSummary] =
     useState<MonthlyFinanceSummary | null>(null);
@@ -110,7 +139,6 @@ export function useFinanceData(): UseFinanceDataResult {
 
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [isClosingMonth, setIsClosingMonth] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const refreshAll = useCallback(
@@ -169,7 +197,7 @@ export function useFinanceData(): UseFinanceDataResult {
       setCompanies(settledValue(results[5], []));
       setPayroll(results[6].status === "fulfilled" ? results[6].value : null);
       const historyList = settledValue(results[7], []);
-      setPayrollHistory(Array.isArray(historyList) ? historyList : []);
+      setPayrollHistory(normalizePayrollPayments(historyList));
       setTasks(settledValue(results[8], []));
 
       const fetchedServices = settledValue(results[9], []);
@@ -273,103 +301,65 @@ export function useFinanceData(): UseFinanceDataResult {
   );
 
   const kpis = useMemo(() => {
-    const closedCycle = findClosedCycleForPeriod(
-      payrollHistory,
-      selectedYear,
-      selectedMonth
+  const periodLabel = `${selectedYear}-${String(selectedMonth).padStart(
+    2,
+    "0"
+  )}`;
+
+  const paidPaymentsForPeriod = payrollHistory.filter(
+    (payment) => payment.periodLabel === periodLabel
+  );
+
+  const paidPayrollEtb = sumAmounts(
+    paidPaymentsForPeriod.map((payment) => payment.totalEtb)
+  );
+
+  const paidPayrollCount = paidPaymentsForPeriod.reduce(
+    (total, payment) => total + Math.max(0, Number(payment.totalTasks) || 0),
+    0
+  );
+
+  const pendingTasksForPeriod = hydratedPayroll.tasks.filter((task) => {
+    if (safeString(task.status).toUpperCase() !== "APPROVED") {
+      return false;
+    }
+
+    return (
+      task.approvedAt &&
+      doesDateMatchPeriod(task.approvedAt, selectedYear, selectedMonth)
     );
-    const hydratedClosed = closedCycle
-      ? hydrateArchivedCycle(closedCycle, {
-          tasks,
-          companiesMap,
-          servicesMap,
-          tiersMap,
-          usersMap,
-        })
-      : null;
+  });
 
-    const currentNow = new Date();
-    const isCurrentCalendarMonth =
-      selectedYear === currentNow.getFullYear() &&
-      selectedMonth === currentNow.getMonth() + 1;
+  const pendingPayrollEtb = sumAmounts(
+    pendingTasksForPeriod.map((task) => task.rateEtb)
+  );
 
-    const openTasksForPeriod = hydratedPayroll.tasks.filter((t) =>
-      t.approvedAt
-        ? doesDateMatchPeriod(t.approvedAt, selectedYear, selectedMonth)
-        : isCurrentCalendarMonth
-    );
+  const pendingPayrollCount = pendingTasksForPeriod.length;
 
-    const pendingPayrollEtb = closedCycle
-      ? 0
-      : openTasksForPeriod.length > 0
-      ? sumAmounts(openTasksForPeriod.map((t) => t.rateEtb))
-      : isCurrentCalendarMonth
-      ? hydratedPayroll.totalEtb
-      : 0;
-
-    const paidPayrollEtb = hydratedClosed ? hydratedClosed.totalEtb : 0;
-    const payrollCount = hydratedClosed
-      ? hydratedClosed.tasks.length
-      : openTasksForPeriod.length > 0
-      ? openTasksForPeriod.length
-      : isCurrentCalendarMonth
-      ? hydratedPayroll.approvedCount
-      : 0;
-
-    return computeFinanceKpis({
-      revenues,
-      expenses,
-      profitLoss,
-      paidPayrollEtb,
-      pendingPayrollEtb,
-      payrollCount,
-      isMonthClosed: Boolean(closedCycle),
-      closedCycleLabel: hydratedClosed?.periodLabel,
-      closedPaidOn: hydratedClosed?.paidOn,
-    });
-  }, [
+  return computeFinanceKpis({
     revenues,
     expenses,
     profitLoss,
-    payrollHistory,
-    hydratedPayroll,
-    selectedYear,
-    selectedMonth,
-    tasks,
-    companiesMap,
-    servicesMap,
-    tiersMap,
-    usersMap,
-  ]);
+    paidPayrollEtb,
+    pendingPayrollEtb,
+    paidPayrollCount,
+    pendingPayrollCount,
+  });
+}, [
+  revenues,
+  expenses,
+  profitLoss,
+  payrollHistory,
+  hydratedPayroll,
+  selectedYear,
+  selectedMonth,
+]);
 
   const goToNextMonth = useCallback(() => {
     const next = getNextMonthPeriod(selectedYear, selectedMonth);
     setSelectedYear(next.year);
     setSelectedMonth(next.month);
   }, [selectedYear, selectedMonth, setSelectedYear, setSelectedMonth]);
-
-  const closeSelectedMonth = useCallback(async (): Promise<boolean> => {
-    if (isClosingMonth) return false;
-    setIsClosingMonth(true);
-    try {
-      const periodLabel = formatPeriodLabel(selectedYear, selectedMonth);
-      await payrollService.closeCycle({
-        periodLabel,
-        etbRate: 1,
-        paidOn: new Date().toISOString().split("T")[0],
-      });
-      toast.success(
-        `Period "${periodLabel}" payroll marked PAID & archived. Next month starts at 0.00 ETB.`
-      );
-      await refreshAll(false);
-      return true;
-    } catch (err: unknown) {
-      toast.handleApiError(err);
-      return false;
-    } finally {
-      setIsClosingMonth(false);
-    }
-  }, [isClosingMonth, selectedYear, selectedMonth, toast, refreshAll]);
 
   const revBreakdown = useMemo(
     () =>
@@ -430,11 +420,9 @@ export function useFinanceData(): UseFinanceDataResult {
     monthlyExpTotal,
     loading,
     isRefreshing,
-    isClosingMonth,
     loadError,
     resolveRevenueCompany,
     refreshAll,
     goToNextMonth,
-    closeSelectedMonth,
   };
 }
